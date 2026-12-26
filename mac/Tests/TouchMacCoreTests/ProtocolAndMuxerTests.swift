@@ -135,6 +135,16 @@ final class ProtocolAndMuxerTests: XCTestCase {
         XCTAssertEqual(restored.first?.id, "ipad-001")
         XCTAssertEqual(restored.first?.lastIP, "192.168.1.25")
     }
+
+    func testRemoteEventMagicTagDetection() {
+        let tagged = CGEvent(source: nil)
+        tagged?.setIntegerValueField(.eventSourceUserData, value: InputInjector.remoteEventMagicTag)
+        XCTAssertTrue(InputInjector.isRemoteInjectedEvent(tagged))
+
+        let physical = CGEvent(source: nil)
+        XCTAssertFalse(InputInjector.isRemoteInjectedEvent(physical))
+        XCTAssertFalse(InputInjector.isRemoteInjectedEvent(nil))
+    }
 }
 
 private extension Data {

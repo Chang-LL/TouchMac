@@ -6,6 +6,9 @@ TouchMac is designed strictly for **trusted local area networks (LAN)** (for exa
 
 - **No cloud relay or telemetry**: Video, audio, and input events stay completely inside your local network.
 - **Explicit Mac approval by default**: Every unrecognized device must be approved on the Mac (with a 4-digit verification code + client IP shown in a floating confirmation window) before any screen frames, audio, window lists, or input events are allowed. Users can choose **Always Allow** (stored locally in `UserDefaults`, revocable anytime), **Allow Once**, or **Deny**.
+- **Local-only control UI isolation (Anti-Self-Control)**:
+  - TouchMac excludes all of its own windows (approval panel, menu bar popover) from `ScreenCaptureKit` capture and marks the approval panel `sharingType = .none`, so remote clients cannot view the verification code or control panel.
+  - Every remotely injected `CGEvent` is stamped with a magic `eventSourceUserData` tag (`0x544D4143`), blocked by front-to-back window hit-testing before posting onto TouchMac windows, blocked when TouchMac is frontmost, and additionally swallowed by a local `NSEvent` monitor inside `TouchMacApp`. Only **physical input on the Mac** can approve connections or change TouchMac's security settings.
 - **Do not expose port `8765` to the public Internet** (no port forwarding / public reverse proxy without adding TLS and strong authentication).
 
 ## macOS Permissions

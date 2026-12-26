@@ -1,9 +1,15 @@
 import Foundation
 import CoreGraphics
 import ApplicationServices
+import AppKit
 
 public final class InputInjector: @unchecked Sendable {
+    /// Magic user-data tag stamped on every remotely injected CGEvent ("TMAC").
+    /// TouchMac's local NSEvent monitor inspects this tag and drops any remote event targeting TouchMac's own UI.
+    public static let remoteEventMagicTag: Int64 = 0x544D_4143
+
     private let queue = DispatchQueue(label: "com.touchmac.input", qos: .userInteractive)
+    private let selfPID = ProcessInfo.processInfo.processIdentifier
     private var isLeftButtonDown = false
     private var lastClickPoint: CGPoint = .zero
     private var lastClickTime: TimeInterval = 0
@@ -11,6 +17,11 @@ public final class InputInjector: @unchecked Sendable {
     private var pressedKeyCodes: Set<UInt16> = []
 
     public init() {}
+
+    public static func isRemoteInjectedEvent(_ cgEvent: CGEvent?) -> Bool {
+        guard let cgEvent else { return false }
+        return cgEvent.getIntegerValueField(.eventSourceUserData) == remoteEventMagicTag
+    }
 
     public static func hasAccessibilityPermission() -> Bool {
         AXIsProcessTrusted()
@@ -36,6 +47,14 @@ public final class InputInjector: @unchecked Sendable {
         let point = Self.mapNormalizedPoint(x: nx, y: ny, in: sourceFrame)
         queue.async { [weak self] in
             guard let self else { return }
+            // Security guard: never allow remote pointer clicks/drags onto TouchMac's own approval or control windows.
+            if self.isPointTargetingSelfProcess(point) {
+                if self.isLeftButtonDown && action == "up" {
+                    self.isLeftButtonDown = false
+                }
+                return
+            }
+
             switch action {
             case "move":
                 self.postMouse(type: self.isLeftButtonDown ? .leftMouseDragged : .mouseMoved, point: point, button: .left)
@@ -84,7 +103,8 @@ public final class InputInjector: @unchecked Sendable {
     public func handleScroll(nx: Double, ny: Double, dx: Double, dy: Double, sourceFrame: CGRect) {
         let point = Self.mapNormalizedPoint(x: nx, y: ny, in: sourceFrame)
         queue.async { [weak self] in
-            self?.postMouse(type: .mouseMoved, point: point, button: .left)
+            guard let self, !self.isPointTargetingSelfProcess(point) else { return }
+            self.postMouse(type: .mouseMoved, point: point, button: .left)
             guard let event = CGEvent(
                 scrollWheelEvent2Source: nil,
                 units: .pixel,
@@ -94,6 +114,7 @@ public final class InputInjector: @unchecked Sendable {
                 wheel3: 0
             ) else { return }
             event.location = point
+            event.setIntegerValueField(.eventSourceUserData, value: Self.remoteEventMagicTag)
             event.post(tap: .cghidEventTap)
         }
     }
@@ -117,17 +138,23 @@ public final class InputInjector: @unchecked Sendable {
         let eventFlags = Self.cgEventFlags(from: flags)
         queue.async { [weak self] in
             guard let self else { return }
+            // Security guard: never allow remote keyboard input while TouchMac's own UI is frontmost.
+            if self.isSelfProcessFrontmost() {
+                return
+            }
             switch action {
             case "down":
                 self.pressedKeyCodes.insert(keyCode)
                 if let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: true) {
                     if !eventFlags.isEmpty { e.flags = eventFlags }
+                    e.setIntegerValueField(.eventSourceUserData, value: Self.remoteEventMagicTag)
                     e.post(tap: .cghidEventTap)
                 }
             case "up":
                 self.pressedKeyCodes.remove(keyCode)
                 if let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: false) {
                     if !eventFlags.isEmpty { e.flags = eventFlags }
+                    e.setIntegerValueField(.eventSourceUserData, value: Self.remoteEventMagicTag)
                     e.post(tap: .cghidEventTap)
                 }
             case "tap":
@@ -137,6 +164,8 @@ public final class InputInjector: @unchecked Sendable {
                         down.flags = eventFlags
                         up.flags = eventFlags
                     }
+                    down.setIntegerValueField(.eventSourceUserData, value: Self.remoteEventMagicTag)
+                    up.setIntegerValueField(.eventSourceUserData, value: Self.remoteEventMagicTag)
                     down.post(tap: .cghidEventTap)
                     up.post(tap: .cghidEventTap)
                 }
@@ -151,7 +180,8 @@ public final class InputInjector: @unchecked Sendable {
     public func handleText(_ text: String) {
         guard !text.isEmpty else { return }
         let utf16 = Array(text.utf16)
-        queue.async {
+        queue.async { [weak self] in
+            guard let self, !self.isSelfProcessFrontmost() else { return }
             let chunkSize = 16
             var idx = 0
             while idx < utf16.count {
@@ -164,6 +194,8 @@ public final class InputInjector: @unchecked Sendable {
                         down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: base)
                         up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: base)
                     }
+                    down.setIntegerValueField(.eventSourceUserData, value: Self.remoteEventMagicTag)
+                    up.setIntegerValueField(.eventSourceUserData, value: Self.remoteEventMagicTag)
                     down.post(tap: .cghidEventTap)
                     up.post(tap: .cghidEventTap)
                 }
@@ -178,11 +210,36 @@ public final class InputInjector: @unchecked Sendable {
             guard let self else { return }
             for keyCode in self.pressedKeyCodes {
                 if let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: false) {
+                    up.setIntegerValueField(.eventSourceUserData, value: Self.remoteEventMagicTag)
                     up.post(tap: .cghidEventTap)
                 }
             }
             self.pressedKeyCodes.removeAll()
         }
+    }
+
+    private func isSelfProcessFrontmost() -> Bool {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == selfPID
+    }
+
+    /// Returns true if the topmost visible on-screen window under `point` belongs to TouchMac itself
+    /// (including the floating approval panel, menu bar popover, and menu bar status icon).
+    private func isPointTargetingSelfProcess(_ point: CGPoint) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        for info in list {
+            let alpha = (info[kCGWindowAlpha as String] as? Double) ?? 1.0
+            guard alpha > 0.01 else { continue }
+            guard let boundsDict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: boundsDict),
+                  rect.contains(point) else {
+                continue
+            }
+            let ownerPID = (info[kCGWindowOwnerPID as String] as? Int32) ?? 0
+            return ownerPID == selfPID
+        }
+        return false
     }
 
     private func postMouse(type: CGEventType, point: CGPoint, button: CGMouseButton, clickState: Int64? = nil) {
@@ -195,6 +252,7 @@ public final class InputInjector: @unchecked Sendable {
         if let clickState {
             event.setIntegerValueField(.mouseEventClickState, value: clickState)
         }
+        event.setIntegerValueField(.eventSourceUserData, value: Self.remoteEventMagicTag)
         event.post(tap: .cghidEventTap)
     }
 }

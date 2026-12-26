@@ -34,6 +34,8 @@ final class ApprovalPanelController {
             newPanel.level = .floating
             newPanel.isFloatingPanel = true
             newPanel.hidesOnDeactivate = false
+            // Never capture or mirror this approval window in screen recording / remote streams
+            newPanel.sharingType = .none
             newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             newPanel.contentView = NSHostingView(rootView: contentView)
             newPanel.center()

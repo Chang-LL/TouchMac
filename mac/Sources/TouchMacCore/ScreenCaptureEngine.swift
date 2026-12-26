@@ -152,7 +152,9 @@ public final class ScreenCaptureEngine: NSObject, @unchecked Sendable {
                     NSLocalizedDescriptionKey: "未找到可捕获的显示器，请检查「屏幕录制」权限。"
                 ])
             }
-            filter = SCContentFilter(display: display, excludingWindows: [])
+            let selfPID = ProcessInfo.processInfo.processIdentifier
+            let selfWindows = content.windows.filter { $0.owningApplication?.processID == selfPID }
+            filter = SCContentFilter(display: display, excludingWindows: selfWindows)
             chosenSource = CaptureSourceInfo(
                 id: "display:\(display.displayID)",
                 kind: "display",

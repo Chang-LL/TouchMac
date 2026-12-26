@@ -6,10 +6,12 @@ import TouchMacCore
 struct TouchMacApp: App {
     @StateObject private var server: TouchMacServer
     private let approvalPanel = ApprovalPanelController()
+    private static var localEventMonitor: Any?
 
     init() {
         // Keep app running cleanly as a menu-bar accessory without cluttering the Dock
         NSApplication.shared.setActivationPolicy(.accessory)
+        Self.installRemoteInputShield()
         let srv = TouchMacServer(port: 8765)
         _server = StateObject(wrappedValue: srv)
         let panel = approvalPanel
@@ -21,6 +23,24 @@ struct TouchMacApp: App {
             srv.start()
             print("[TouchMac] Ready at \(srv.lanURL)")
             print("[TouchMac] Serving PWA from \(srv.pwaDirectory.path)")
+        }
+    }
+
+    /// Defense-in-depth: swallow any TouchMac-injected remote CGEvent if it ever reaches TouchMac's own UI
+    /// (approval dialog, menu bar popover, or status bar icon), ensuring only physical Mac input can control it.
+    private static func installRemoteInputShield() {
+        guard localEventMonitor == nil else { return }
+        let mask: NSEvent.EventTypeMask = [
+            .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+            .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+            .otherMouseDown, .otherMouseUp, .scrollWheel,
+            .keyDown, .keyUp
+        ]
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+            if InputInjector.isRemoteInjectedEvent(event.cgEvent) {
+                return nil
+            }
+            return event
         }
     }
 
