@@ -3,6 +3,7 @@
 
   // --- DOM Elements ---
   const appEl = document.getElementById('app');
+  const stageArea = document.getElementById('stageArea');
   const toggleSidebarBtn = document.getElementById('toggleSidebarBtn');
   const collapseSidebarBtn = document.getElementById('collapseSidebarBtn');
   const statusDot = document.getElementById('statusDot');
@@ -23,6 +24,8 @@
   const losslessStillToggle = document.getElementById('losslessStillToggle');
   const audioToggle = document.getElementById('audioToggle');
   const muteMacToggle = document.getElementById('muteMacToggle');
+  const clamshellToggle = document.getElementById('clamshellToggle');
+  const avoidStatusBarToggle = document.getElementById('avoidStatusBarToggle');
   const quickPillToggle = document.getElementById('quickPillToggle');
   const physicalKbToggle = document.getElementById('physicalKbToggle');
   const gameMacroToggle = document.getElementById('gameMacroToggle');
@@ -113,6 +116,33 @@
       }
     }
   });
+
+  // --- Standalone iPad Top Status-Bar Safe Offset ---
+  const AVOID_STATUS_BAR_KEY = 'touchmac_avoid_status_bar';
+  const isStandalonePWA =
+    window.navigator.standalone === true ||
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+
+  function setAvoidStatusBar(enabled) {
+    stageArea.classList.toggle('avoid-status-bar', enabled);
+    if (avoidStatusBarToggle) avoidStatusBarToggle.checked = enabled;
+    try { localStorage.setItem(AVOID_STATUS_BAR_KEY, enabled ? '1' : '0'); } catch (_) {}
+  }
+
+  (() => {
+    let saved = null;
+    try { saved = localStorage.getItem(AVOID_STATUS_BAR_KEY); } catch (_) {}
+    // Default ON when launched as fullscreen Home Screen PWA so top-right corner is never blocked by iPadOS status bar
+    const initial = saved !== null ? saved === '1' : isStandalonePWA;
+    setAvoidStatusBar(initial);
+  })();
+
+  if (avoidStatusBarToggle) {
+    avoidStatusBarToggle.addEventListener('change', () => {
+      setAvoidStatusBar(avoidStatusBarToggle.checked);
+      showToast(avoidStatusBarToggle.checked ? '已开启顶部状态栏避让' : '已恢复贴顶全屏', 1400);
+    });
+  }
 
   // --- Toast Helper ---
   function showToast(msg, duration = 2200) {
@@ -530,6 +560,9 @@
         if (muteMacToggle) {
           muteMacToggle.checked = msg.muteMacWhileConnected !== false;
         }
+        if (clamshellToggle) {
+          clamshellToggle.checked = msg.allowClamshellWhileConnected === true;
+        }
         if (msg.codec) state.codec = msg.codec;
         if (msg.sourceWidth && msg.sourceHeight) {
           state.frameWidth = msg.sourceWidth;
@@ -711,6 +744,7 @@
     twoLastMidY: 0,
     twoMovedDist: 0,
     lastSendTime: 0,
+    lastTouchEventTime: 0,
   };
 
   function sendMouse(action, x, y) {
@@ -738,6 +772,7 @@
 
   touchLayer.addEventListener('touchstart', (e) => {
     e.preventDefault();
+    gesture.lastTouchEventTime = performance.now();
     audioPlayer.unlock();
 
     const touches = e.touches;
@@ -754,19 +789,19 @@
         sendMouse('move', pt.x, pt.y);
         spawnRipple(t.clientX, t.clientY, 'hover');
       } else {
-        // Move cursor immediately; brief 35ms grace lets a 2nd finger land without causing a stray left-click
+        // Move cursor immediately for hover/highlight, but wait for either >12px swipe OR 180ms hold
+        // before pressing leftDown so normal taps NEVER jitter into accidental drags or double-selects.
         gesture.mode = 'singlePending';
         sendMouse('move', pt.x, pt.y);
         cancelPendingLeftDown();
         gesture.pendingTimer = setTimeout(() => {
           if (gesture.mode === 'singlePending') {
-            enterLeftDown(gesture.lastX, gesture.lastY);
+            enterLeftDown(gesture.startX, gesture.startY);
           }
-        }, 35);
+        }, 180);
       }
     } else if (touches.length === 2) {
       cancelPendingLeftDown();
-      // If left button was already pressed briefly, release cleanly before entering two-finger gesture
       if (gesture.mode === 'singleDragging') {
         const pt = clientToNormalized(gesture.lastX, gesture.lastY);
         sendMouse('up', pt.x, pt.y);
@@ -787,6 +822,7 @@
   touchLayer.addEventListener('touchmove', (e) => {
     e.preventDefault();
     const now = performance.now();
+    gesture.lastTouchEventTime = now;
     const touches = e.touches;
 
     if (touches.length === 1) {
@@ -796,11 +832,13 @@
 
       if (gesture.mode === 'singlePending') {
         const dist = Math.hypot(t.clientX - gesture.startX, t.clientY - gesture.startY);
-        if (dist > 4) {
+        if (dist > 12) {
+          // Intentional card/window drag: press down at exact start point then drag to current finger
           enterLeftDown(gesture.startX, gesture.startY);
-        } else {
-          return;
+          const curPt = clientToNormalized(t.clientX, t.clientY);
+          sendMouse('drag', curPt.x, curPt.y);
         }
+        return;
       }
 
       // Throttle pointer updates to ~60Hz for crisp, low-overhead tracking
@@ -831,15 +869,15 @@
 
   touchLayer.addEventListener('touchend', (e) => {
     e.preventDefault();
+    gesture.lastTouchEventTime = performance.now();
     const remaining = e.touches.length;
 
     if (gesture.mode === 'singlePending' && remaining === 0) {
-      // Quick tap (<35ms): fire full left click (down + up)
+      // Crisp single tap at exact touch-down coordinate (no micro-drag, no double-trigger)
       cancelPendingLeftDown();
-      const pt = clientToNormalized(gesture.lastX, gesture.lastY);
-      sendMouse('down', pt.x, pt.y);
-      sendMouse('up', pt.x, pt.y);
-      spawnRipple(gesture.lastX, gesture.lastY, 'left');
+      const pt = clientToNormalized(gesture.startX, gesture.startY);
+      sendMouse('click', pt.x, pt.y);
+      spawnRipple(gesture.startX, gesture.startY, 'left');
       gesture.mode = 'idle';
     } else if (gesture.mode === 'singleDragging' && remaining === 0) {
       const pt = clientToNormalized(gesture.lastX, gesture.lastY);
@@ -860,15 +898,20 @@
 
   touchLayer.addEventListener('touchcancel', () => {
     cancelPendingLeftDown();
+    gesture.lastTouchEventTime = performance.now();
     if (gesture.mode === 'singleDragging') {
       sendMouse('up', state.lastNormX, state.lastNormY);
     }
     gesture.mode = 'idle';
   });
 
-  // Also support desktop browser mouse testing seamlessly
+  // Support desktop/external mouse while strictly ignoring Safari's synthetic mouse events after touch
   let desktopMouseDown = false;
+  function isGhostMouseAfterTouch() {
+    return performance.now() - gesture.lastTouchEventTime < 800;
+  }
   touchLayer.addEventListener('mousedown', (e) => {
+    if (isGhostMouseAfterTouch()) return;
     const pt = clientToNormalized(e.clientX, e.clientY);
     if (e.button === 2) {
       sendMouse('rightClick', pt.x, pt.y);
@@ -880,11 +923,12 @@
     spawnRipple(e.clientX, e.clientY, 'left');
   });
   touchLayer.addEventListener('mousemove', (e) => {
+    if (isGhostMouseAfterTouch()) return;
     const pt = clientToNormalized(e.clientX, e.clientY);
     sendMouse(desktopMouseDown ? 'drag' : 'move', pt.x, pt.y);
   });
   window.addEventListener('mouseup', (e) => {
-    if (!desktopMouseDown) return;
+    if (!desktopMouseDown || isGhostMouseAfterTouch()) return;
     desktopMouseDown = false;
     const pt = clientToNormalized(e.clientX, e.clientY);
     sendMouse('up', pt.x, pt.y);
@@ -976,6 +1020,13 @@
     muteMacToggle.addEventListener('change', () => {
       sendConfig({ muteMacWhileConnected: muteMacToggle.checked });
       showToast(muteMacToggle.checked ? '已开启：连接时自动静音 Mac' : '已关闭：Mac 与 iPad 同时播放', 1600);
+    });
+  }
+
+  if (clamshellToggle) {
+    clamshellToggle.addEventListener('change', () => {
+      sendConfig({ allowClamshellWhileConnected: clamshellToggle.checked });
+      showToast(clamshellToggle.checked ? '已开启：连接时允许合盖继续玩（需插电）' : '已关闭合盖防休眠', 1800);
     });
   }
 

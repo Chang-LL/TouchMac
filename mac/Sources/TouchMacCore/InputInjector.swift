@@ -59,10 +59,26 @@ public final class InputInjector: @unchecked Sendable {
             case "move":
                 self.postMouse(type: self.isLeftButtonDown ? .leftMouseDragged : .mouseMoved, point: point, button: .left)
 
+            case "click":
+                // Crisp atomic single-tap click; only increments clickState on rapid intentional double-taps (<260ms, <10px).
+                let now = Date().timeIntervalSinceReferenceDate
+                let dist = hypot(point.x - self.lastClickPoint.x, point.y - self.lastClickPoint.y)
+                if now - self.lastClickTime < 0.26 && dist < 10 {
+                    self.clickCount = min(self.clickCount + 1, 3)
+                } else {
+                    self.clickCount = 1
+                }
+                self.lastClickTime = now
+                self.lastClickPoint = point
+                self.isLeftButtonDown = false
+                self.postMouse(type: .mouseMoved, point: point, button: .left)
+                self.postMouse(type: .leftMouseDown, point: point, button: .left, clickState: self.clickCount)
+                self.postMouse(type: .leftMouseUp, point: point, button: .left, clickState: self.clickCount)
+
             case "down":
                 let now = Date().timeIntervalSinceReferenceDate
                 let dist = hypot(point.x - self.lastClickPoint.x, point.y - self.lastClickPoint.y)
-                if now - self.lastClickTime < 0.35 && dist < 18 {
+                if now - self.lastClickTime < 0.26 && dist < 10 {
                     self.clickCount = min(self.clickCount + 1, 3)
                 } else {
                     self.clickCount = 1

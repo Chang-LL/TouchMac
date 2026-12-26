@@ -51,6 +51,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
     public var maxWidth: Int // 960...3840
     public var audioEnabled: Bool
     public var muteMacWhileConnected: Bool
+    public var allowClamshellWhileConnected: Bool
     public var losslessStill: Bool
     public var sourceId: String?
 
@@ -61,6 +62,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
         maxWidth: Int = 2560,
         audioEnabled: Bool = true,
         muteMacWhileConnected: Bool = true,
+        allowClamshellWhileConnected: Bool = false,
         losslessStill: Bool = true,
         sourceId: String? = nil
     ) {
@@ -70,6 +72,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
         self.maxWidth = maxWidth
         self.audioEnabled = audioEnabled
         self.muteMacWhileConnected = muteMacWhileConnected
+        self.allowClamshellWhileConnected = allowClamshellWhileConnected
         self.losslessStill = losslessStill
         self.sourceId = sourceId
     }
@@ -150,6 +153,7 @@ public struct ClientControlMessage: Decodable, Sendable {
     public let maxWidth: Int?
     public let audioEnabled: Bool?
     public let muteMacWhileConnected: Bool?
+    public let allowClamshellWhileConnected: Bool?
     public let losslessStill: Bool?
     public let sourceId: String?
 }
@@ -167,6 +171,7 @@ public struct HelloMessage: Encodable, Sendable {
     public let maxWidth: Int
     public let audioEnabled: Bool
     public let muteMacWhileConnected: Bool
+    public let allowClamshellWhileConnected: Bool
     public let losslessStill: Bool
     public let codec: String?
     public let sourceWidth: Int

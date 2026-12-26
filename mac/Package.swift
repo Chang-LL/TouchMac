@@ -18,7 +18,17 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "TouchMacVirtualDisplay",
+            path: "Sources/TouchMacVirtualDisplay",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("Foundation")
+            ]
+        ),
+        .target(
             name: "TouchMacCore",
+            dependencies: ["TouchMacVirtualDisplay"],
             path: "Sources/TouchMacCore",
             linkerSettings: [
                 .linkedFramework("ScreenCaptureKit"),
@@ -30,7 +40,8 @@ let package = Package(
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Network"),
                 .linkedFramework("AVFoundation"),
-                .linkedFramework("CoreAudio")
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("IOKit")
             ]
         ),
         .executableTarget(

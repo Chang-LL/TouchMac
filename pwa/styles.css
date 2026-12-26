@@ -351,11 +351,16 @@ input[type="range"] {
   position: relative;
   background: #000;
   overflow: hidden;
+  --status-bar-offset: 0px;
+}
+
+.stage-area.avoid-status-bar {
+  --status-bar-offset: max(30px, env(safe-area-inset-top, 30px));
 }
 
 .top-bar {
   position: absolute;
-  top: max(10px, env(safe-area-inset-top, 10px));
+  top: calc(var(--status-bar-offset) + 10px);
   left: max(10px, env(safe-area-inset-left, 10px));
   z-index: 25;
   display: flex;
@@ -398,7 +403,10 @@ input[type="range"] {
 
 .viewport {
   position: absolute;
-  inset: 0;
+  top: var(--status-bar-offset);
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   align-items: center;
   justify-content: center;

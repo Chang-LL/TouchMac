@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   <meta name="apple-mobile-web-app-title" content="TouchMac" />
   <meta name="theme-color" content="#0b0d12" />
   <link rel="manifest" href="/manifest.json" />
@@ -110,6 +110,14 @@
           <label class="toggle-row">
             <span>连接时自动静音 Mac 扬声器</span>
             <input id="muteMacToggle" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span>连接时允许合盖继续玩（需插电）</span>
+            <input id="clamshellToggle" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>顶部避让 iPad 状态栏（全屏防误触）</span>
+            <input id="avoidStatusBarToggle" type="checkbox" checked />
           </label>
           <label class="toggle-row">
             <span>显示右下角快捷浮条</span>

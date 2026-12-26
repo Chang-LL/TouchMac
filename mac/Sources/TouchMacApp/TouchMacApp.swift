@@ -226,6 +226,17 @@ struct MenuBarContentView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            Toggle("连接时允许合盖继续玩（需插电，断开恢复休眠）", isOn: Binding(
+                get: { server.config.allowClamshellWhileConnected },
+                set: { enabled in
+                    var c = server.config
+                    c.allowClamshellWhileConnected = enabled
+                    server.applyConfig(c)
+                }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
             Toggle("新设备连接需要 Mac 确认", isOn: $server.requireApproval)
                 .toggleStyle(.switch)
                 .controlSize(.small)

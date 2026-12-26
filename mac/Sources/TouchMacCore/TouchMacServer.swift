@@ -27,11 +27,13 @@ public final class TouchMacServer: ObservableObject {
 
     private static let requireApprovalKey = "TouchMac.requireApproval"
     private static let trustedDevicesKey = "TouchMac.trustedDevices"
+    private static let allowClamshellKey = "TouchMac.allowClamshellWhileConnected"
 
     private let captureEngine = ScreenCaptureEngine()
     private let videoEncoder = DualVideoEncoder()
     private let inputInjector = InputInjector()
     private let audioController = SystemAudioController()
+    private let sleepController = SleepPreventionController()
     private var webServer: LocalWebServer?
     private var stopCaptureTask: Task<Void, Never>?
 
@@ -46,6 +48,9 @@ public final class TouchMacServer: ObservableObject {
             self.requireApproval = UserDefaults.standard.bool(forKey: Self.requireApprovalKey)
         } else {
             self.requireApproval = true
+        }
+        if UserDefaults.standard.object(forKey: Self.allowClamshellKey) != nil {
+            self.config.allowClamshellWhileConnected = UserDefaults.standard.bool(forKey: Self.allowClamshellKey)
         }
         self.trustedDevices = Self.loadTrustedDevices()
         wireCallbacks()
@@ -176,6 +181,7 @@ public final class TouchMacServer: ObservableObject {
         onPendingRequestsChanged?([])
         inputInjector.releaseAllKeys()
         audioController.restoreMacMuteStateIfNeeded()
+        sleepController.deactivateAll()
         webServer?.stop()
         webServer = nil
         isRunning = false
@@ -231,6 +237,7 @@ public final class TouchMacServer: ObservableObject {
         }
         pendingRequests.removeAll()
         onPendingRequestsChanged?([])
+        sleepController.deactivateAll()
     }
 
     private func upsertTrustedDevice(_ device: TrustedDevice) {
@@ -284,6 +291,7 @@ public final class TouchMacServer: ObservableObject {
             clamped.audioEnabled != config.audioEnabled
 
         config = clamped
+        UserDefaults.standard.set(config.allowClamshellWhileConnected, forKey: Self.allowClamshellKey)
         videoEncoder.updateConfig(
             mode: config.mode,
             quality: config.quality,
@@ -292,6 +300,7 @@ public final class TouchMacServer: ObservableObject {
         )
 
         syncMacMuteState()
+        syncSleepState()
 
         if connectedClientCount > 0 {
             if needsCaptureRestart || !isCapturing {
@@ -436,6 +445,7 @@ public final class TouchMacServer: ObservableObject {
         statusMessage = "已连接 \(connectedClientCount) 台设备"
         refreshPermissions()
         syncMacMuteState()
+        syncSleepState()
 
         Task {
             if sources.isEmpty {
@@ -455,6 +465,7 @@ public final class TouchMacServer: ObservableObject {
                 maxWidth: config.maxWidth,
                 audioEnabled: config.audioEnabled,
                 muteMacWhileConnected: config.muteMacWhileConnected,
+                allowClamshellWhileConnected: config.allowClamshellWhileConnected,
                 losslessStill: config.losslessStill,
                 codec: h264Init?.codec,
                 sourceWidth: activeSource?.width ?? 1920,
@@ -486,13 +497,15 @@ public final class TouchMacServer: ObservableObject {
             if pendingRequests.isEmpty {
                 statusMessage = "等待 iPad 连接（\(lanURL)）"
             }
-            // Brief grace period so page reloads don't thrash ScreenCaptureKit
+            // 10s grace period so page reloads don't thrash ScreenCaptureKit or trigger instant lid sleep;
+            // once expired with 0 clients, tear down virtual display & release sleep assertion so Mac sleeps normally.
             stopCaptureTask?.cancel()
             stopCaptureTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
                 guard !Task.isCancelled, let self, self.connectedClientCount == 0 else { return }
                 await self.captureEngine.stopCapture()
                 self.isCapturing = false
+                self.sleepController.deactivateAll()
             }
         } else {
             statusMessage = "已连接 \(connectedClientCount) 台设备"
@@ -565,6 +578,7 @@ public final class TouchMacServer: ObservableObject {
                 if let mw = msg.maxWidth { updated.maxWidth = mw }
                 if let audio = msg.audioEnabled { updated.audioEnabled = audio }
                 if let muteMac = msg.muteMacWhileConnected { updated.muteMacWhileConnected = muteMac }
+                if let clamshell = msg.allowClamshellWhileConnected { updated.allowClamshellWhileConnected = clamshell }
                 if let ls = msg.losslessStill { updated.losslessStill = ls }
                 if let sid = msg.sourceId { updated.sourceId = sid }
                 self.applyConfig(updated)
@@ -610,6 +624,13 @@ public final class TouchMacServer: ObservableObject {
         } else {
             audioController.restoreMacMuteStateIfNeeded()
         }
+    }
+
+    private func syncSleepState() {
+        sleepController.update(
+            hasAuthorizedClients: connectedClientCount > 0,
+            allowClamshell: config.allowClamshellWhileConnected
+        )
     }
 
     private func broadcastStreamInfo() {
