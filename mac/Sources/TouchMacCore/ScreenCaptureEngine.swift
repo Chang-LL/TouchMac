@@ -200,17 +200,21 @@ public final class ScreenCaptureEngine: NSObject, @unchecked Sendable {
 
     private func makeStreamConfiguration(source: CaptureSourceInfo, config: StreamConfig) -> SCStreamConfiguration {
         let sc = SCStreamConfiguration()
-        // Compute scaled even output dimensions capped by config.maxWidth
+        // Compute scaled even output dimensions capped by config.maxWidth.
+        // Force native Retina capture resolution (.best) so small UI/card text stays razor-sharp.
         let srcW = max(1, source.width)
         let srcH = max(1, source.height)
-        // Use up to 2x Retina pixel density capped at config.maxWidth for crisp text
-        let desiredW = min(srcW * 2, config.maxWidth)
+        let backingScale = max(2, Int((NSScreen.main?.backingScaleFactor ?? 2.0).rounded()))
+        let nativePixelW = srcW * backingScale
+        let desiredW = min(nativePixelW, config.maxWidth)
         let scale = Double(desiredW) / Double(srcW)
         let outW = max(2, Int((Double(srcW) * scale).rounded()) & ~1)
         let outH = max(2, Int((Double(srcH) * scale).rounded()) & ~1)
 
         sc.width = outW
         sc.height = outH
+        sc.captureResolution = .best
+        sc.scalesToFit = true
         sc.pixelFormat = kCVPixelFormatType_32BGRA
         sc.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(15, min(60, config.fps))))
         sc.queueDepth = 3

@@ -7,6 +7,7 @@ import ImageIO
 
 public final class DualVideoEncoder: @unchecked Sendable {
     public var onJPEGFrame: ((Data, UInt16, UInt16, UInt32) -> Void)?
+    public var onPNGFrame: ((Data, UInt16, UInt16, UInt32) -> Void)?
     public var onH264Init: ((Data, String, UInt16, UInt16) -> Void)?
     public var onH264Fragment: ((Data, Bool, UInt32) -> Void)?
 
@@ -18,9 +19,12 @@ public final class DualVideoEncoder: @unchecked Sendable {
     private let colorSpace = CGColorSpaceCreateDeviceRGB()
 
     private var mode: VideoMode = .jpeg
-    private var quality: Int = 82
+    private var quality: Int = 92
     private var targetFPS: Int = 30
+    private var losslessStill: Bool = true
     private var jpegSeq: UInt32 = 0
+    private var lastPixelBuffer: CVPixelBuffer?
+    private var stillRefinementWorkItem: DispatchWorkItem?
 
     // H.264 state
     private var vtSession: VTCompressionSession?
@@ -40,7 +44,7 @@ public final class DualVideoEncoder: @unchecked Sendable {
         invalidateVTSession()
     }
 
-    public func updateConfig(mode: VideoMode, quality: Int, fps: Int) {
+    public func updateConfig(mode: VideoMode, quality: Int, fps: Int, losslessStill: Bool = true) {
         encodeQueue.async { [weak self] in
             guard let self else { return }
             let modeChanged = self.mode != mode
@@ -49,6 +53,13 @@ public final class DualVideoEncoder: @unchecked Sendable {
             self.mode = mode
             self.quality = quality
             self.targetFPS = max(15, min(60, fps))
+            self.losslessStill = losslessStill
+
+            if !losslessStill || mode != .jpeg {
+                self.stillRefinementWorkItem?.cancel()
+                self.stillRefinementWorkItem = nil
+                self.lastPixelBuffer = nil
+            }
 
             if mode == .jpeg {
                 if modeChanged {
@@ -95,8 +106,11 @@ public final class DualVideoEncoder: @unchecked Sendable {
         let height = UInt16(clamping: CVPixelBufferGetHeight(pixelBuffer))
         guard width > 0, height > 0 else { return }
 
+        stillRefinementWorkItem?.cancel()
+        stillRefinementWorkItem = nil
+
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        let q = Float(max(40, min(95, quality))) / 100.0
+        let q = Float(max(45, min(98, quality))) / 100.0
         let options: [CIImageRepresentationOption: Any] = [
             CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): q
         ]
@@ -105,6 +119,30 @@ public final class DualVideoEncoder: @unchecked Sendable {
         }
         jpegSeq &+= 1
         onJPEGFrame?(data, width, height, jpegSeq)
+
+        // RDP-style progressive lossless refinement: when screen stops moving for 220ms,
+        // emit one pixel-perfect lossless PNG frame so small card/UI text is razor-sharp.
+        if losslessStill {
+            lastPixelBuffer = pixelBuffer
+            let expectedSeq = jpegSeq
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.mode == .jpeg, self.losslessStill, self.jpegSeq == expectedSeq,
+                      let buf = self.lastPixelBuffer else { return }
+                self.lastPixelBuffer = nil
+                let w = UInt16(clamping: CVPixelBufferGetWidth(buf))
+                let h = UInt16(clamping: CVPixelBufferGetHeight(buf))
+                guard w > 0, h > 0 else { return }
+                let stillImage = CIImage(cvPixelBuffer: buf)
+                if let pngData = self.ciContext.pngRepresentation(of: stillImage, format: .RGBA8, colorSpace: self.colorSpace, options: [:]) {
+                    self.jpegSeq &+= 1
+                    self.onPNGFrame?(pngData, w, h, self.jpegSeq)
+                }
+            }
+            stillRefinementWorkItem = work
+            encodeQueue.asyncAfter(deadline: .now() + 0.22, execute: work)
+        } else {
+            lastPixelBuffer = nil
+        }
     }
 
     // MARK: - Hardware H.264 fMP4 Mode
@@ -166,10 +204,10 @@ public final class DualVideoEncoder: @unchecked Sendable {
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: targetFPS * 2))
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: 2.0))
 
-        // Bitrate scaled by quality (LAN generous bitrate for razor-sharp UI/card text)
-        let qualityFactor = Double(max(40, min(95, quality))) / 100.0
-        let bitrate = Int(Double(width * height) * 8.0 * qualityFactor) // ~10-20 Mbps for 1600x1000
-        let clampedBitrate = max(4_000_000, min(28_000_000, bitrate))
+        // Bitrate scaled by quality (LAN generous bitrate for razor-sharp Retina UI/card text)
+        let qualityFactor = Double(max(45, min(98, quality))) / 100.0
+        let bitrate = Int(Double(width * height) * 11.0 * qualityFactor) // ~20-40 Mbps for Retina
+        let clampedBitrate = max(8_000_000, min(42_000_000, bitrate))
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: clampedBitrate))
 
         VTCompressionSessionPrepareToEncodeFrames(session)

@@ -173,6 +173,10 @@ public final class WebSocketClient: @unchecked Sendable {
         sendRaw(WebSocketCodec.encodeFrame(opcode: .binary, payload: packet))
     }
 
+    public func sendLosslessStillFrame(_ packet: Data) {
+        sendRaw(WebSocketCodec.encodeFrame(opcode: .binary, payload: packet))
+    }
+
     /// Sends a JPEG frame only if the previous JPEG frame has finished writing (zero-lag drop policy).
     public func sendJPEGFrameIfReady(_ packet: Data) {
         sendLock.lock()

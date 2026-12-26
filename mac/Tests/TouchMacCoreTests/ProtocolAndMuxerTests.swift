@@ -94,6 +94,13 @@ final class ProtocolAndMuxerTests: XCTestCase {
         XCTAssertEqual(pcm.readUInt32BE(at: 1), 48000)
         XCTAssertEqual(pcm[5], 2)
         XCTAssertEqual(pcm.count, 10)
+
+        let png = PacketBuilder.makePNGFrame(width: 2560, height: 1600, seq: 99, pngData: Data([0x89, 0x50, 0x4E, 0x47]))
+        XCTAssertEqual(png[0], BinaryPacketType.pngFrame.rawValue)
+        XCTAssertEqual(png.readUInt16BE(at: 1), 2560)
+        XCTAssertEqual(png.readUInt16BE(at: 3), 1600)
+        XCTAssertEqual(png.readUInt32BE(at: 5), 99)
+        XCTAssertEqual(png.count, 13)
     }
 }
 

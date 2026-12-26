@@ -197,7 +197,12 @@ public final class TouchMacServer: ObservableObject {
             clamped.audioEnabled != config.audioEnabled
 
         config = clamped
-        videoEncoder.updateConfig(mode: config.mode, quality: config.quality, fps: config.fps)
+        videoEncoder.updateConfig(
+            mode: config.mode,
+            quality: config.quality,
+            fps: config.fps,
+            losslessStill: config.losslessStill
+        )
 
         if connectedClientCount > 0 {
             if needsCaptureRestart || !isCapturing {
@@ -212,7 +217,12 @@ public final class TouchMacServer: ObservableObject {
     // MARK: - Internal Wiring
 
     private func wireCallbacks() {
-        videoEncoder.updateConfig(mode: config.mode, quality: config.quality, fps: config.fps)
+        videoEncoder.updateConfig(
+            mode: config.mode,
+            quality: config.quality,
+            fps: config.fps,
+            losslessStill: config.losslessStill
+        )
 
         captureEngine.onVideoFrame = { [weak self] pixelBuffer, pts in
             self?.videoEncoder.encode(pixelBuffer: pixelBuffer, presentationTimeStamp: pts)
@@ -239,6 +249,14 @@ public final class TouchMacServer: ObservableObject {
             let packet = PacketBuilder.makeJPEGFrame(width: width, height: height, seq: seq, jpegData: jpegData)
             for client in clients {
                 client.sendJPEGFrameIfReady(packet)
+            }
+        }
+
+        videoEncoder.onPNGFrame = { [weak self] pngData, width, height, seq in
+            guard let self, let clients = self.webServer?.connectedClients(), !clients.isEmpty else { return }
+            let packet = PacketBuilder.makePNGFrame(width: width, height: height, seq: seq, pngData: pngData)
+            for client in clients {
+                client.sendLosslessStillFrame(packet)
             }
         }
 
@@ -301,6 +319,7 @@ public final class TouchMacServer: ObservableObject {
                 fps: config.fps,
                 maxWidth: config.maxWidth,
                 audioEnabled: config.audioEnabled,
+                losslessStill: config.losslessStill,
                 codec: h264Init?.codec,
                 sourceWidth: activeSource?.width ?? 1920,
                 sourceHeight: activeSource?.height ?? 1080,
@@ -374,6 +393,7 @@ public final class TouchMacServer: ObservableObject {
                 if let fps = msg.fps { updated.fps = fps }
                 if let mw = msg.maxWidth { updated.maxWidth = mw }
                 if let audio = msg.audioEnabled { updated.audioEnabled = audio }
+                if let ls = msg.losslessStill { updated.losslessStill = ls }
                 if let sid = msg.sourceId { updated.sourceId = sid }
                 self.applyConfig(updated)
 
@@ -390,7 +410,12 @@ public final class TouchMacServer: ObservableObject {
     }
 
     private func restartCapture() async {
-        videoEncoder.updateConfig(mode: config.mode, quality: config.quality, fps: config.fps)
+        videoEncoder.updateConfig(
+            mode: config.mode,
+            quality: config.quality,
+            fps: config.fps,
+            losslessStill: config.losslessStill
+        )
         do {
             let source = try await captureEngine.startCapture(config: config)
             activeSource = source

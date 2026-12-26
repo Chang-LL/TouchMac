@@ -46,18 +46,20 @@ public struct CaptureSourceInfo: Codable, Identifiable, Equatable, Sendable {
 
 public struct StreamConfig: Codable, Equatable, Sendable {
     public var mode: VideoMode
-    public var quality: Int // 40...95
+    public var quality: Int // 45...98
     public var fps: Int // 15...60
-    public var maxWidth: Int // 1024...2560
+    public var maxWidth: Int // 960...3840
     public var audioEnabled: Bool
+    public var losslessStill: Bool
     public var sourceId: String?
 
     public init(
         mode: VideoMode = .jpeg,
-        quality: Int = 82,
+        quality: Int = 92,
         fps: Int = 30,
-        maxWidth: Int = 1600,
+        maxWidth: Int = 2560,
         audioEnabled: Bool = true,
+        losslessStill: Bool = true,
         sourceId: String? = nil
     ) {
         self.mode = mode
@@ -65,13 +67,14 @@ public struct StreamConfig: Codable, Equatable, Sendable {
         self.fps = fps
         self.maxWidth = maxWidth
         self.audioEnabled = audioEnabled
+        self.losslessStill = losslessStill
         self.sourceId = sourceId
     }
 
     public mutating func clamp() {
-        quality = min(max(quality, 40), 95)
+        quality = min(max(quality, 45), 98)
         fps = min(max(fps, 15), 60)
-        maxWidth = min(max(maxWidth, 960), 2560)
+        maxWidth = min(max(maxWidth, 960), 3840)
     }
 }
 
@@ -100,6 +103,7 @@ public struct ClientControlMessage: Decodable, Sendable {
     public let fps: Int?
     public let maxWidth: Int?
     public let audioEnabled: Bool?
+    public let losslessStill: Bool?
     public let sourceId: String?
 }
 
@@ -115,6 +119,7 @@ public struct HelloMessage: Encodable, Sendable {
     public let fps: Int
     public let maxWidth: Int
     public let audioEnabled: Bool
+    public let losslessStill: Bool
     public let codec: String?
     public let sourceWidth: Int
     public let sourceHeight: Int
@@ -149,6 +154,7 @@ public enum BinaryPacketType: UInt8 {
     case h264Init = 0x02
     case h264Fragment = 0x03
     case audioPCM = 0x04
+    case pngFrame = 0x05
 }
 
 public enum PacketBuilder {
@@ -159,6 +165,16 @@ public enum PacketBuilder {
         appendUInt16BE(&packet, height)
         appendUInt32BE(&packet, seq)
         packet.append(jpegData)
+        return packet
+    }
+
+    public static func makePNGFrame(width: UInt16, height: UInt16, seq: UInt32, pngData: Data) -> Data {
+        var packet = Data(capacity: 9 + pngData.count)
+        packet.append(BinaryPacketType.pngFrame.rawValue)
+        appendUInt16BE(&packet, width)
+        appendUInt16BE(&packet, height)
+        appendUInt32BE(&packet, seq)
+        packet.append(pngData)
         return packet
     }
 

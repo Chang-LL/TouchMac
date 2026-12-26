@@ -72,9 +72,9 @@
         <section class="panel-section">
           <div class="section-head">
             <label for="qualityRange">清晰度</label>
-            <span id="qualityValue" class="value-badge">82%</span>
+            <span id="qualityValue" class="value-badge">92%</span>
           </div>
-          <input id="qualityRange" type="range" min="45" max="95" step="5" value="82" />
+          <input id="qualityRange" type="range" min="50" max="98" step="2" value="92" />
 
           <div class="section-head" style="margin-top: 10px;">
             <label for="maxWidthSelect">最大宽度</label>
@@ -82,10 +82,10 @@
           </div>
           <div class="two-col">
             <select id="maxWidthSelect" class="select-input">
-              <option value="1280">1280px</option>
-              <option value="1600" selected>1600px (推荐)</option>
-              <option value="1920">1920px</option>
-              <option value="2240">2240px</option>
+              <option value="1600">1600px (省流)</option>
+              <option value="2048">2048px (高清)</option>
+              <option value="2560" selected>2560px (Retina 推荐)</option>
+              <option value="3840">3840px (原生超清)</option>
             </select>
             <select id="fpsSelect" class="select-input">
               <option value="24">24 fps</option>
@@ -98,6 +98,10 @@
 
         <!-- Audio & Quick Pill -->
         <section class="panel-section">
+          <label class="toggle-row">
+            <span>静止自动无损锐化（文字超清）</span>
+            <input id="losslessStillToggle" type="checkbox" checked />
+          </label>
           <label class="toggle-row">
             <span>同步 Mac 游戏声音</span>
             <input id="audioToggle" type="checkbox" checked />

@@ -20,6 +20,7 @@
   const qualityValue = document.getElementById('qualityValue');
   const maxWidthSelect = document.getElementById('maxWidthSelect');
   const fpsSelect = document.getElementById('fpsSelect');
+  const losslessStillToggle = document.getElementById('losslessStillToggle');
   const audioToggle = document.getElementById('audioToggle');
   const quickPillToggle = document.getElementById('quickPillToggle');
   const touchDirectBtn = document.getElementById('touchDirectBtn');
@@ -156,66 +157,78 @@
     },
   };
 
-  // --- Sharp JPEG Canvas Renderer ---
-  let jpegBusy = false;
-  let pendingJpegBlob = null;
+  // --- Sharp JPEG / Lossless PNG Canvas Renderer ---
+  let imageBusy = false;
+  let pendingImageJob = null;
+  let lastDrawnSeq = 0;
 
-  function renderJPEGFrame(width, height, jpegBytes) {
+  function renderImageFrame(mimeType, width, height, seq, bytes, isLossless = false) {
     state.frameWidth = width;
     state.frameHeight = height;
-    const blob = new Blob([jpegBytes], { type: 'image/jpeg' });
-    if (jpegBusy) {
-      pendingJpegBlob = blob;
+    const job = { blob: new Blob([bytes], { type: mimeType }), seq, isLossless };
+    if (imageBusy) {
+      // Never overwrite a queued newer frame with an older one
+      if (!pendingImageJob || seq >= pendingImageJob.seq) {
+        pendingImageJob = job;
+      }
       return;
     }
-    decodeAndDrawJPEG(blob);
+    decodeAndDrawImage(job);
   }
 
-  function decodeAndDrawJPEG(blob) {
-    jpegBusy = true;
+  function decodeAndDrawImage(job) {
+    imageBusy = true;
+    const finish = () => {
+      imageBusy = false;
+      if (pendingImageJob) {
+        const next = pendingImageJob;
+        pendingImageJob = null;
+        decodeAndDrawImage(next);
+      }
+    };
+
     if (typeof createImageBitmap === 'function') {
-      createImageBitmap(blob)
+      createImageBitmap(job.blob)
         .then((bitmap) => {
-          if (jpegCanvas.width !== bitmap.width || jpegCanvas.height !== bitmap.height) {
-            jpegCanvas.width = bitmap.width;
-            jpegCanvas.height = bitmap.height;
-            resStat.textContent = `${bitmap.width}×${bitmap.height}`;
+          if (job.seq >= lastDrawnSeq || lastDrawnSeq - job.seq > 1000) {
+            lastDrawnSeq = job.seq;
+            if (jpegCanvas.width !== bitmap.width || jpegCanvas.height !== bitmap.height) {
+              jpegCanvas.width = bitmap.width;
+              jpegCanvas.height = bitmap.height;
+              resStat.textContent = `${bitmap.width}×${bitmap.height}`;
+            }
+            jpegCtx.drawImage(bitmap, 0, 0);
+            if (job.isLossless) {
+              modeStat.textContent = '无损';
+            } else if (state.mode === 'jpeg') {
+              modeStat.textContent = '锐利';
+            }
+            recordRenderedFrame();
           }
-          jpegCtx.drawImage(bitmap, 0, 0);
           bitmap.close();
-          recordRenderedFrame();
         })
         .catch(() => {})
-        .finally(() => {
-          jpegBusy = false;
-          if (pendingJpegBlob) {
-            const next = pendingJpegBlob;
-            pendingJpegBlob = null;
-            decodeAndDrawJPEG(next);
-          }
-        });
+        .finally(finish);
     } else {
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(job.blob);
       const img = new Image();
       img.onload = () => {
-        if (jpegCanvas.width !== img.naturalWidth || jpegCanvas.height !== img.naturalHeight) {
-          jpegCanvas.width = img.naturalWidth;
-          jpegCanvas.height = img.naturalHeight;
-          resStat.textContent = `${img.naturalWidth}×${img.naturalHeight}`;
+        if (job.seq >= lastDrawnSeq || lastDrawnSeq - job.seq > 1000) {
+          lastDrawnSeq = job.seq;
+          if (jpegCanvas.width !== img.naturalWidth || jpegCanvas.height !== img.naturalHeight) {
+            jpegCanvas.width = img.naturalWidth;
+            jpegCanvas.height = img.naturalHeight;
+            resStat.textContent = `${img.naturalWidth}×${img.naturalHeight}`;
+          }
+          jpegCtx.drawImage(img, 0, 0);
+          recordRenderedFrame();
         }
-        jpegCtx.drawImage(img, 0, 0);
         URL.revokeObjectURL(url);
-        recordRenderedFrame();
-        jpegBusy = false;
-        if (pendingJpegBlob) {
-          const next = pendingJpegBlob;
-          pendingJpegBlob = null;
-          decodeAndDrawJPEG(next);
-        }
+        finish();
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
-        jpegBusy = false;
+        finish();
       };
       img.src = url;
     }
@@ -420,12 +433,15 @@
         hostLabel.textContent = msg.hostName || 'Mac';
         populateSources(msg.sources || [], msg.activeSourceId);
         switchSurfaceForMode(msg.mode || 'jpeg');
-        qualityRange.value = String(msg.quality || 82);
+        qualityRange.value = String(msg.quality || 92);
         qualityValue.textContent = `${qualityRange.value}%`;
-        maxWidthSelect.value = String(msg.maxWidth || 1600);
+        maxWidthSelect.value = String(msg.maxWidth || 2560);
         fpsSelect.value = String(msg.fps || 30);
         state.audioEnabled = msg.audioEnabled !== false;
         audioToggle.checked = state.audioEnabled;
+        if (losslessStillToggle) {
+          losslessStillToggle.checked = msg.losslessStill !== false;
+        }
         if (msg.codec) state.codec = msg.codec;
         if (msg.sourceWidth && msg.sourceHeight) {
           state.frameWidth = msg.sourceWidth;
@@ -474,9 +490,21 @@
         if (buffer.byteLength <= 9) return;
         const w = view.getUint16(1, false);
         const h = view.getUint16(3, false);
+        const seq = view.getUint32(5, false);
         const payload = new Uint8Array(buffer, 9);
         if (state.mode !== 'jpeg') switchSurfaceForMode('jpeg');
-        renderJPEGFrame(w, h, payload);
+        renderImageFrame('image/jpeg', w, h, seq, payload, false);
+        break;
+      }
+
+      case 0x05: { // Lossless PNG still refinement frame
+        if (buffer.byteLength <= 9) return;
+        const w = view.getUint16(1, false);
+        const h = view.getUint16(3, false);
+        const seq = view.getUint32(5, false);
+        const payload = new Uint8Array(buffer, 9);
+        if (state.mode !== 'jpeg') switchSurfaceForMode('jpeg');
+        renderImageFrame('image/png', w, h, seq, payload, true);
         break;
       }
 
@@ -848,6 +876,13 @@
     if (state.audioEnabled) audioPlayer.unlock();
     sendConfig({ audioEnabled: state.audioEnabled });
   });
+
+  if (losslessStillToggle) {
+    losslessStillToggle.addEventListener('change', () => {
+      sendConfig({ losslessStill: losslessStillToggle.checked });
+      showToast(losslessStillToggle.checked ? '已开启静止自动无损锐化' : '已关闭静止无损锐化', 1400);
+    });
+  }
 
   quickPillToggle.addEventListener('change', () => {
     quickPill.classList.toggle('hidden', !quickPillToggle.checked);

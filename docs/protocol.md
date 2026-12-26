@@ -44,6 +44,15 @@ Every binary WebSocket frame starts with a 1-byte packet type header:
 | 5 | 1 | `UInt8` | Channel count (`2`) |
 | 6 | N | `Int16 LE[]` | Interleaved 16-bit signed PCM samples |
 
+### `0x05` — Lossless Still Refinement Frame (PNG)
+| Offset | Size | Type | Description |
+| --- | --- | --- | --- |
+| 0 | 1 | `UInt8` | `0x05` |
+| 1 | 2 | `UInt16 BE` | Encoded frame width (px) |
+| 3 | 2 | `UInt16 BE` | Encoded frame height (px) |
+| 5 | 4 | `UInt32 BE` | Monotonic frame sequence number |
+| 9 | N | `Bytes` | Lossless PNG payload emitted after screen motion settles |
+
 ---
 
 ## 2. JSON Control Messages (Text WebSocket Frames)
