@@ -22,12 +22,17 @@
   const fpsSelect = document.getElementById('fpsSelect');
   const losslessStillToggle = document.getElementById('losslessStillToggle');
   const audioToggle = document.getElementById('audioToggle');
+  const muteMacToggle = document.getElementById('muteMacToggle');
   const quickPillToggle = document.getElementById('quickPillToggle');
+  const physicalKbToggle = document.getElementById('physicalKbToggle');
+  const gameMacroToggle = document.getElementById('gameMacroToggle');
+  const gameMacrosInput = document.getElementById('gameMacrosInput');
+  const resetMacrosBtn = document.getElementById('resetMacrosBtn');
   const touchDirectBtn = document.getElementById('touchDirectBtn');
   const touchHoverBtn = document.getElementById('touchHoverBtn');
+  const sidebarKeyboardBtn = document.getElementById('sidebarKeyboardBtn');
   const sidebarRightClickBtn = document.getElementById('sidebarRightClickBtn');
   const sidebarEscBtn = document.getElementById('sidebarEscBtn');
-  const sidebarSpaceBtn = document.getElementById('sidebarSpaceBtn');
   const reconnectBtn = document.getElementById('reconnectBtn');
 
   const viewport = document.getElementById('viewport');
@@ -37,10 +42,16 @@
   const touchLayer = document.getElementById('touchLayer');
   const rippleLayer = document.getElementById('rippleLayer');
 
+  const gameMacroBar = document.getElementById('gameMacroBar');
   const quickPill = document.getElementById('quickPill');
+  const pillKeyboardBtn = document.getElementById('pillKeyboardBtn');
   const pillHoverBtn = document.getElementById('pillHoverBtn');
   const pillRightClickBtn = document.getElementById('pillRightClickBtn');
   const pillEscBtn = document.getElementById('pillEscBtn');
+
+  const imeInput = document.getElementById('imeInput');
+  const kbAccessoryBar = document.getElementById('kbAccessoryBar');
+  const closeKeyboardBtn = document.getElementById('closeKeyboardBtn');
 
   const connectOverlay = document.getElementById('connectOverlay');
   const startConnectBtn = document.getElementById('startConnectBtn');
@@ -441,6 +452,9 @@
         audioToggle.checked = state.audioEnabled;
         if (losslessStillToggle) {
           losslessStillToggle.checked = msg.losslessStill !== false;
+        }
+        if (muteMacToggle) {
+          muteMacToggle.checked = msg.muteMacWhileConnected !== false;
         }
         if (msg.codec) state.codec = msg.codec;
         if (msg.sourceWidth && msg.sourceHeight) {
@@ -884,6 +898,13 @@
     });
   }
 
+  if (muteMacToggle) {
+    muteMacToggle.addEventListener('change', () => {
+      sendConfig({ muteMacWhileConnected: muteMacToggle.checked });
+      showToast(muteMacToggle.checked ? '已开启：连接时自动静音 Mac' : '已关闭：Mac 与 iPad 同时播放', 1600);
+    });
+  }
+
   quickPillToggle.addEventListener('change', () => {
     quickPill.classList.toggle('hidden', !quickPillToggle.checked);
   });
@@ -900,14 +921,379 @@
     showToast('已发送右键', 900);
   }
 
-  function triggerQuickKey(keyCode, label) {
-    sendJSON({ type: 'key', action: 'tap', keyCode });
-    showToast(`已发送 ${label}`, 900);
+  function triggerQuickKey(keyCode, label, flags = []) {
+    sendJSON({ type: 'key', action: 'tap', keyCode, flags });
+    if (label) showToast(`已发送 ${label}`, 900);
   }
 
   pillRightClickBtn.addEventListener('click', triggerQuickRightClick);
   sidebarRightClickBtn.addEventListener('click', triggerQuickRightClick);
   pillEscBtn.addEventListener('click', () => triggerQuickKey(53, 'Esc'));
   sidebarEscBtn.addEventListener('click', () => triggerQuickKey(53, 'Esc'));
-  sidebarSpaceBtn.addEventListener('click', () => triggerQuickKey(49, '空格'));
+
+  // =========================================================================
+  // 3-Layer Keyboard Engine (Virtual iPad Keyboard + Physical Passthrough + Game Macros)
+  // =========================================================================
+
+  // ANSI / macOS virtual CGKeyCode table
+  const CODE_TO_MAC_KEYCODE = {
+    KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyH: 4, KeyG: 5, KeyZ: 6, KeyX: 7,
+    KeyC: 8, KeyV: 9, KeyB: 11, KeyQ: 12, KeyW: 13, KeyE: 14, KeyR: 15,
+    KeyY: 16, KeyT: 17, Digit1: 18, Digit2: 19, Digit3: 20, Digit4: 21,
+    Digit6: 22, Digit5: 23, Equal: 24, Digit9: 25, Digit7: 26, Minus: 27,
+    Digit8: 28, Digit0: 29, BracketRight: 30, KeyO: 31, KeyU: 32,
+    BracketLeft: 33, KeyI: 34, KeyP: 35, Enter: 36, KeyL: 37, KeyJ: 38,
+    Quote: 39, KeyK: 40, Semicolon: 41, Backslash: 42, Comma: 43, Slash: 44,
+    KeyN: 45, KeyM: 46, Period: 47, Tab: 48, Space: 49, Backquote: 50,
+    Backspace: 51, Escape: 53,
+    MetaRight: 54, MetaLeft: 55, ShiftLeft: 56, CapsLock: 57,
+    AltLeft: 58, ControlLeft: 59, ShiftRight: 60, AltRight: 61, ControlRight: 62,
+    F17: 64, F18: 79, F19: 80, F20: 90,
+    F5: 96, F6: 97, F7: 98, F3: 99, F8: 100, F9: 101, F11: 103,
+    F13: 105, F16: 106, F14: 107, F10: 109, F12: 111, F15: 113,
+    Home: 115, PageUp: 116, Delete: 117, F4: 118, End: 119, F2: 120,
+    PageDown: 121, F1: 122,
+    ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125, ArrowUp: 126,
+  };
+
+  function charToMacKeyCode(ch) {
+    if (!ch || ch.length !== 1) return null;
+    const upper = ch.toUpperCase();
+    if (upper >= 'A' && upper <= 'Z') return CODE_TO_MAC_KEYCODE['Key' + upper];
+    if (upper >= '0' && upper <= '9') return CODE_TO_MAC_KEYCODE['Digit' + upper];
+    const map = {
+      ' ': 49, '-': 27, '=': 24, '[': 33, ']': 30, '\\': 42,
+      ';': 41, "'": 39, ',': 43, '.': 47, '/': 44, '`': 50,
+    };
+    return map[ch] ?? null;
+  }
+
+  function labelToMacKeyCode(token) {
+    const t = token.trim();
+    if (!t) return null;
+    const lower = t.toLowerCase();
+    const aliases = {
+      esc: 53, escape: 53,
+      space: 49, 空格: 49,
+      enter: 36, return: 36, 回车: 36,
+      tab: 48,
+      backspace: 51, del: 117, delete: 117,
+      left: 123, '←': 123,
+      right: 124, '→': 124,
+      down: 125, '↓': 125,
+      up: 126, '↑': 126,
+      f1: 122, f2: 120, f3: 99, f4: 118, f5: 96, f6: 97,
+      f7: 98, f8: 100, f9: 101, f10: 109, f11: 103, f12: 111,
+    };
+    if (aliases[lower] !== undefined) return aliases[lower];
+    if (t.length === 1) return charToMacKeyCode(t);
+    return null;
+  }
+
+  // --- Layer 1: Native iPadOS Soft Keyboard + Floating Accessory Bar ---
+  const modState = { cmd: 0, ctrl: 0, opt: 0, shift: 0 }; // 0=off, 1=armed(once), 2=locked
+  let imeComposing = false;
+
+  function activeModFlags() {
+    return Object.entries(modState).filter(([, v]) => v > 0).map(([k]) => k);
+  }
+
+  function clearArmedMods() {
+    let changed = false;
+    for (const k of Object.keys(modState)) {
+      if (modState[k] === 1) {
+        modState[k] = 0;
+        changed = true;
+      }
+    }
+    if (changed) renderModButtons();
+  }
+
+  function renderModButtons() {
+    kbAccessoryBar.querySelectorAll('.mod-key').forEach((btn) => {
+      const mod = btn.dataset.mod;
+      const v = modState[mod] || 0;
+      btn.classList.toggle('armed', v === 1);
+      btn.classList.toggle('locked', v === 2);
+    });
+  }
+
+  function updateAccessoryBarPosition() {
+    if (kbAccessoryBar.classList.contains('hidden')) return;
+    const vv = window.visualViewport;
+    if (vv) {
+      const keyboardHeight = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
+      kbAccessoryBar.style.bottom = `${keyboardHeight}px`;
+    } else {
+      kbAccessoryBar.style.bottom = '0px';
+    }
+  }
+
+  function openVirtualKeyboard() {
+    if (!imeInput) return;
+    imeInput.value = '';
+    imeInput.focus({ preventScroll: true });
+    kbAccessoryBar.classList.remove('hidden');
+    pillKeyboardBtn.classList.add('active');
+    updateAccessoryBarPosition();
+    setTimeout(updateAccessoryBarPosition, 150);
+    setTimeout(updateAccessoryBarPosition, 350);
+  }
+
+  function closeVirtualKeyboard() {
+    if (imeInput) {
+      imeInput.blur();
+      imeInput.value = '';
+    }
+    kbAccessoryBar.classList.add('hidden');
+    pillKeyboardBtn.classList.remove('active');
+    for (const k of Object.keys(modState)) modState[k] = 0;
+    renderModButtons();
+  }
+
+  pillKeyboardBtn.addEventListener('click', () => {
+    if (document.activeElement === imeInput) {
+      closeVirtualKeyboard();
+    } else {
+      openVirtualKeyboard();
+    }
+  });
+
+  sidebarKeyboardBtn.addEventListener('click', () => {
+    setSidebarCollapsed(true);
+    openVirtualKeyboard();
+  });
+
+  closeKeyboardBtn.addEventListener('mousedown', (e) => e.preventDefault());
+  closeKeyboardBtn.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  closeKeyboardBtn.addEventListener('click', closeVirtualKeyboard);
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', updateAccessoryBarPosition);
+    window.visualViewport.addEventListener('scroll', updateAccessoryBarPosition);
+  }
+
+  imeInput.addEventListener('blur', () => {
+    // Give accessory bar buttons a brief tick before hiding
+    setTimeout(() => {
+      if (document.activeElement !== imeInput) {
+        kbAccessoryBar.classList.add('hidden');
+        pillKeyboardBtn.classList.remove('active');
+      }
+    }, 120);
+  });
+
+  // Accessory bar buttons (prevent focus loss so native iPad keyboard stays open)
+  kbAccessoryBar.querySelectorAll('.kb-key:not(.kb-close)').forEach((btn) => {
+    const preventBlur = (e) => e.preventDefault();
+    btn.addEventListener('mousedown', preventBlur);
+    btn.addEventListener('touchstart', preventBlur, { passive: false });
+    btn.addEventListener('click', () => {
+      if (btn.dataset.mod) {
+        const m = btn.dataset.mod;
+        modState[m] = (modState[m] + 1) % 3; // off -> armed(once) -> locked -> off
+        renderModButtons();
+      } else if (btn.dataset.keycode) {
+        const keyCode = Number(btn.dataset.keycode);
+        const flags = activeModFlags();
+        sendJSON({ type: 'key', action: 'tap', keyCode, flags });
+        clearArmedMods();
+      }
+    });
+  });
+
+  // Handle Chinese/English IME composition & direct typing inside hidden imeInput
+  imeInput.addEventListener('compositionstart', () => {
+    imeComposing = true;
+  });
+
+  imeInput.addEventListener('compositionend', (e) => {
+    imeComposing = false;
+    const text = e.data || imeInput.value;
+    imeInput.value = '';
+    if (text) {
+      sendJSON({ type: 'text', text });
+    }
+  });
+
+  imeInput.addEventListener('beforeinput', (e) => {
+    if (imeComposing) return;
+    if (e.inputType === 'deleteContentBackward' && imeInput.value === '') {
+      e.preventDefault();
+      sendJSON({ type: 'key', action: 'tap', keyCode: 51, flags: activeModFlags() });
+      clearArmedMods();
+    } else if (e.inputType === 'insertLineBreak') {
+      e.preventDefault();
+      sendJSON({ type: 'key', action: 'tap', keyCode: 36, flags: activeModFlags() });
+      clearArmedMods();
+    }
+  });
+
+  imeInput.addEventListener('input', () => {
+    if (imeComposing) return;
+    const text = imeInput.value;
+    imeInput.value = '';
+    if (!text) return;
+
+    const flags = activeModFlags();
+    const hasShortcutMod = flags.some((f) => f === 'cmd' || f === 'ctrl' || f === 'opt');
+    if (hasShortcutMod && text.length === 1) {
+      const code = charToMacKeyCode(text);
+      if (code !== null) {
+        sendJSON({ type: 'key', action: 'tap', keyCode: code, flags });
+        clearArmedMods();
+        return;
+      }
+    }
+    sendJSON({ type: 'text', text });
+    clearArmedMods();
+  });
+
+  imeInput.addEventListener('keydown', (e) => {
+    if (imeComposing || e.isComposing) return;
+    const specialMap = {
+      Backspace: 51,
+      Enter: 36,
+      Tab: 48,
+      Escape: 53,
+      ArrowLeft: 123,
+      ArrowRight: 124,
+      ArrowDown: 125,
+      ArrowUp: 126,
+    };
+    if (specialMap[e.key] !== undefined) {
+      e.preventDefault();
+      const flags = new Set(activeModFlags());
+      if (e.metaKey) flags.add('cmd');
+      if (e.ctrlKey) flags.add('ctrl');
+      if (e.altKey) flags.add('opt');
+      if (e.shiftKey) flags.add('shift');
+      sendJSON({ type: 'key', action: 'tap', keyCode: specialMap[e.key], flags: Array.from(flags) });
+      clearArmedMods();
+    }
+  });
+
+  // --- Layer 2: External Physical Keyboard Direct Passthrough ---
+  const PHYSICAL_KB_KEY = 'touchmac_physical_kb';
+  let physicalKbEnabled = true;
+  try {
+    const saved = localStorage.getItem(PHYSICAL_KB_KEY);
+    if (saved !== null) physicalKbEnabled = saved === '1';
+  } catch (_) {}
+  if (physicalKbToggle) {
+    physicalKbToggle.checked = physicalKbEnabled;
+    physicalKbToggle.addEventListener('change', () => {
+      physicalKbEnabled = physicalKbToggle.checked;
+      try { localStorage.setItem(PHYSICAL_KB_KEY, physicalKbEnabled ? '1' : '0'); } catch (_) {}
+      if (!physicalKbEnabled) sendJSON({ type: 'releaseAllKeys' });
+    });
+  }
+
+  function eventModifiers(e) {
+    const flags = [];
+    if (e.metaKey) flags.push('cmd');
+    if (e.ctrlKey) flags.push('ctrl');
+    if (e.altKey) flags.push('opt');
+    if (e.shiftKey) flags.push('shift');
+    return flags;
+  }
+
+  function shouldPassPhysicalKey(e) {
+    if (!physicalKbEnabled || !state.connected) return false;
+    const active = document.activeElement;
+    if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT')) {
+      return false;
+    }
+    // Keep plain '[' reserved for toggling the collapsible sidebar
+    if (e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey) return false;
+    return true;
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (!shouldPassPhysicalKey(e)) return;
+    const macCode = CODE_TO_MAC_KEYCODE[e.code];
+    if (macCode === undefined) return;
+    e.preventDefault();
+    sendJSON({ type: 'key', action: 'down', keyCode: macCode, flags: eventModifiers(e) });
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (!shouldPassPhysicalKey(e)) return;
+    const macCode = CODE_TO_MAC_KEYCODE[e.code];
+    if (macCode === undefined) return;
+    e.preventDefault();
+    sendJSON({ type: 'key', action: 'up', keyCode: macCode, flags: eventModifiers(e) });
+  });
+
+  window.addEventListener('blur', () => {
+    if (state.connected) sendJSON({ type: 'releaseAllKeys' });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state.connected) sendJSON({ type: 'releaseAllKeys' });
+  });
+
+  // --- Layer 3: Customizable Game Shortcut Bar ---
+  const GAME_MACRO_VISIBLE_KEY = 'touchmac_game_macros_visible';
+  const GAME_MACRO_LIST_KEY = 'touchmac_game_macros_list';
+  const DEFAULT_MACROS = 'E, M, D, S, Space, 1, 2, 3, 4, 5';
+
+  function renderGameMacroBar(rawSpec) {
+    gameMacroBar.innerHTML = '';
+    const tokens = rawSpec.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+    for (const token of tokens) {
+      const code = labelToMacKeyCode(token);
+      if (code === null) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'macro-key-btn';
+      btn.textContent = token;
+      btn.addEventListener('click', () => {
+        triggerQuickKey(code, token);
+      });
+      gameMacroBar.appendChild(btn);
+    }
+  }
+
+  (() => {
+    let savedMacros = DEFAULT_MACROS;
+    let savedVisible = false;
+    try {
+      const m = localStorage.getItem(GAME_MACRO_LIST_KEY);
+      if (m) savedMacros = m;
+      const v = localStorage.getItem(GAME_MACRO_VISIBLE_KEY);
+      if (v !== null) savedVisible = v === '1';
+    } catch (_) {}
+
+    if (gameMacrosInput) gameMacrosInput.value = savedMacros;
+    renderGameMacroBar(savedMacros);
+    if (gameMacroToggle) gameMacroToggle.checked = savedVisible;
+    gameMacroBar.classList.toggle('hidden', !savedVisible);
+  })();
+
+  if (gameMacroToggle) {
+    gameMacroToggle.addEventListener('change', () => {
+      const show = gameMacroToggle.checked;
+      gameMacroBar.classList.toggle('hidden', !show);
+      try { localStorage.setItem(GAME_MACRO_VISIBLE_KEY, show ? '1' : '0'); } catch (_) {}
+    });
+  }
+
+  if (gameMacrosInput) {
+    gameMacrosInput.addEventListener('change', () => {
+      const val = gameMacrosInput.value.trim() || DEFAULT_MACROS;
+      gameMacrosInput.value = val;
+      renderGameMacroBar(val);
+      try { localStorage.setItem(GAME_MACRO_LIST_KEY, val); } catch (_) {}
+      showToast('已更新游戏快捷条', 1200);
+    });
+  }
+
+  if (resetMacrosBtn) {
+    resetMacrosBtn.addEventListener('click', () => {
+      gameMacrosInput.value = DEFAULT_MACROS;
+      renderGameMacroBar(DEFAULT_MACROS);
+      try { localStorage.setItem(GAME_MACRO_LIST_KEY, DEFAULT_MACROS); } catch (_) {}
+      showToast('已恢复默认游戏快捷条', 1200);
+    });
+  }
 })();

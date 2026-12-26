@@ -107,23 +107,49 @@
             <input id="audioToggle" type="checkbox" checked />
           </label>
           <label class="toggle-row">
+            <span>连接时自动静音 Mac 扬声器</span>
+            <input id="muteMacToggle" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
             <span>显示右下角快捷浮条</span>
             <input id="quickPillToggle" type="checkbox" checked />
           </label>
         </section>
 
-        <!-- Touch Mode & Shortcuts -->
+        <!-- Keyboard & Game Shortcuts -->
+        <section class="panel-section">
+          <label>键盘与快捷键</label>
+          <label class="toggle-row">
+            <span>外接实体键盘直通</span>
+            <input id="physicalKbToggle" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span>显示左下角游戏快捷条</span>
+            <input id="gameMacroToggle" type="checkbox" />
+          </label>
+
+          <div class="macro-editor">
+            <div class="section-head">
+              <label for="gameMacrosInput">自定义游戏快捷键（逗号分隔）</label>
+              <button id="resetMacrosBtn" class="mini-btn" type="button">默认</button>
+            </div>
+            <input id="gameMacrosInput" class="text-input" type="text" value="E, M, D, S, Space, 1, 2, 3, 4, 5" placeholder="例如: E, M, D, S, Space, 1, 2, 3" />
+            <p class="hint-text">支持字母、数字、Space、Enter、Esc、Tab、Up/Down/Left/Right 等。</p>
+          </div>
+
+          <div class="quick-keys">
+            <button id="sidebarKeyboardBtn" class="key-btn" type="button">⌨️ 键盘</button>
+            <button id="sidebarRightClickBtn" class="key-btn" type="button">右键</button>
+            <button id="sidebarEscBtn" class="key-btn" type="button">Esc</button>
+          </div>
+        </section>
+
+        <!-- Touch Mode -->
         <section class="panel-section">
           <label>触控模式</label>
           <div class="segmented" role="group">
             <button id="touchDirectBtn" class="seg-btn active" type="button" data-touch="direct">直点/拖拽</button>
             <button id="touchHoverBtn" class="seg-btn" type="button" data-touch="hover">悬停查看</button>
-          </div>
-
-          <div class="quick-keys">
-            <button id="sidebarRightClickBtn" class="key-btn" type="button">右键取消</button>
-            <button id="sidebarEscBtn" class="key-btn" type="button">Esc</button>
-            <button id="sidebarSpaceBtn" class="key-btn" type="button">空格</button>
           </div>
         </section>
 
@@ -164,11 +190,48 @@
         <div id="rippleLayer" class="ripple-layer"></div>
       </div>
 
+      <!-- Bottom-Left Customizable Game Shortcut Bar -->
+      <div id="gameMacroBar" class="game-macro-bar hidden"></div>
+
       <!-- Bottom-Right Thumb Quick Pill -->
       <div id="quickPill" class="quick-pill">
+        <button id="pillKeyboardBtn" class="pill-btn" type="button" title="唤起 iPad 虚拟键盘">⌨️</button>
         <button id="pillHoverBtn" class="pill-btn" type="button" title="切换直点/悬停模式">直点</button>
         <button id="pillRightClickBtn" class="pill-btn" type="button" title="在当前指针位置发右键">右键</button>
         <button id="pillEscBtn" class="pill-btn" type="button" title="发送 Esc 键">Esc</button>
+      </div>
+
+      <!-- Hidden IME Input to Summon Native iPadOS Soft Keyboard -->
+      <input
+        id="imeInput"
+        class="ime-input"
+        type="text"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+        enterkeyhint="send"
+        aria-label="远程键盘输入"
+      />
+
+      <!-- Floating Accessory Bar Docked Above iPad Soft Keyboard -->
+      <div id="kbAccessoryBar" class="kb-accessory-bar hidden">
+        <div class="kb-acc-scroll">
+          <button class="kb-key mod-key" type="button" data-mod="cmd">⌘</button>
+          <button class="kb-key mod-key" type="button" data-mod="ctrl">⌃</button>
+          <button class="kb-key mod-key" type="button" data-mod="opt">⌥</button>
+          <button class="kb-key mod-key" type="button" data-mod="shift">⇧</button>
+          <span class="kb-sep"></span>
+          <button class="kb-key" type="button" data-keycode="53">Esc</button>
+          <button class="kb-key" type="button" data-keycode="48">Tab</button>
+          <button class="kb-key" type="button" data-keycode="123">←</button>
+          <button class="kb-key" type="button" data-keycode="126">↑</button>
+          <button class="kb-key" type="button" data-keycode="125">↓</button>
+          <button class="kb-key" type="button" data-keycode="124">→</button>
+          <button class="kb-key" type="button" data-keycode="51">⌫</button>
+          <button class="kb-key" type="button" data-keycode="36">⏎</button>
+        </div>
+        <button id="closeKeyboardBtn" class="kb-key kb-close" type="button">收起</button>
       </div>
 
       <!-- Initial Connect Overlay (also unlocks Safari AudioContext) -->

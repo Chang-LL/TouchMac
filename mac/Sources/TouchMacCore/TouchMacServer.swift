@@ -21,6 +21,7 @@ public final class TouchMacServer: ObservableObject {
     private let captureEngine = ScreenCaptureEngine()
     private let videoEncoder = DualVideoEncoder()
     private let inputInjector = InputInjector()
+    private let audioController = SystemAudioController()
     private var webServer: LocalWebServer?
     private var stopCaptureTask: Task<Void, Never>?
 
@@ -155,6 +156,8 @@ public final class TouchMacServer: ObservableObject {
     public func stop() {
         stopCaptureTask?.cancel()
         stopCaptureTask = nil
+        inputInjector.releaseAllKeys()
+        audioController.restoreMacMuteStateIfNeeded()
         webServer?.stop()
         webServer = nil
         isRunning = false
@@ -203,6 +206,8 @@ public final class TouchMacServer: ObservableObject {
             fps: config.fps,
             losslessStill: config.losslessStill
         )
+
+        syncMacMuteState()
 
         if connectedClientCount > 0 {
             if needsCaptureRestart || !isCapturing {
@@ -301,6 +306,7 @@ public final class TouchMacServer: ObservableObject {
         connectedClientCount = webServer?.clientCount ?? 0
         statusMessage = "已连接 \(connectedClientCount) 台设备"
         refreshPermissions()
+        syncMacMuteState()
 
         Task {
             if sources.isEmpty {
@@ -319,6 +325,7 @@ public final class TouchMacServer: ObservableObject {
                 fps: config.fps,
                 maxWidth: config.maxWidth,
                 audioEnabled: config.audioEnabled,
+                muteMacWhileConnected: config.muteMacWhileConnected,
                 losslessStill: config.losslessStill,
                 codec: h264Init?.codec,
                 sourceWidth: activeSource?.width ?? 1920,
@@ -334,8 +341,10 @@ public final class TouchMacServer: ObservableObject {
     }
 
     private func handleClientDisconnected(_ client: WebSocketClient) {
+        inputInjector.releaseAllKeys()
         connectedClientCount = webServer?.clientCount ?? 0
         if connectedClientCount == 0 {
+            audioController.restoreMacMuteStateIfNeeded()
             statusMessage = "等待 iPad 连接（\(lanURL)）"
             // Brief grace period so page reloads don't thrash ScreenCaptureKit
             stopCaptureTask?.cancel()
@@ -374,8 +383,18 @@ public final class TouchMacServer: ObservableObject {
 
         case "key":
             if let action = msg.action, let keyCode = msg.keyCode {
-                inputInjector.handleKey(action: action, keyCode: keyCode)
+                inputInjector.handleKey(action: action, keyCode: keyCode, flags: msg.flags)
             }
+            return
+
+        case "text":
+            if let text = msg.text, !text.isEmpty {
+                inputInjector.handleText(text)
+            }
+            return
+
+        case "releaseAllKeys":
+            inputInjector.releaseAllKeys()
             return
 
         default:
@@ -393,6 +412,7 @@ public final class TouchMacServer: ObservableObject {
                 if let fps = msg.fps { updated.fps = fps }
                 if let mw = msg.maxWidth { updated.maxWidth = mw }
                 if let audio = msg.audioEnabled { updated.audioEnabled = audio }
+                if let muteMac = msg.muteMacWhileConnected { updated.muteMacWhileConnected = muteMac }
                 if let ls = msg.losslessStill { updated.losslessStill = ls }
                 if let sid = msg.sourceId { updated.sourceId = sid }
                 self.applyConfig(updated)
@@ -429,6 +449,14 @@ public final class TouchMacServer: ObservableObject {
             let errText = "无法开始捕获：\(error.localizedDescription)。请确认已在系统设置授予「屏幕录制」权限。"
             statusMessage = errText
             broadcastJSON(ErrorMessage(message: errText))
+        }
+    }
+
+    private func syncMacMuteState() {
+        if connectedClientCount > 0 && config.audioEnabled && config.muteMacWhileConnected {
+            audioController.muteMacIfNeeded()
+        } else {
+            audioController.restoreMacMuteStateIfNeeded()
         }
     }
 

@@ -29,7 +29,8 @@ let package = Package(
                 .linkedFramework("CoreImage"),
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Network"),
-                .linkedFramework("AVFoundation")
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("CoreAudio")
             ]
         ),
         .executableTarget(

@@ -8,6 +8,7 @@ public final class InputInjector: @unchecked Sendable {
     private var lastClickPoint: CGPoint = .zero
     private var lastClickTime: TimeInterval = 0
     private var clickCount: Int64 = 1
+    private var pressedKeyCodes: Set<UInt16> = []
 
     public init() {}
 
@@ -97,26 +98,90 @@ public final class InputInjector: @unchecked Sendable {
         }
     }
 
-    public func handleKey(action: String, keyCode: UInt16) {
-        queue.async {
+    public static func cgEventFlags(from flagNames: [String]?) -> CGEventFlags {
+        guard let flagNames else { return [] }
+        var result: CGEventFlags = []
+        for name in flagNames {
+            switch name.lowercased() {
+            case "cmd", "command", "meta": result.insert(.maskCommand)
+            case "ctrl", "control": result.insert(.maskControl)
+            case "opt", "option", "alt": result.insert(.maskAlternate)
+            case "shift": result.insert(.maskShift)
+            default: break
+            }
+        }
+        return result
+    }
+
+    public func handleKey(action: String, keyCode: UInt16, flags: [String]? = nil) {
+        let eventFlags = Self.cgEventFlags(from: flags)
+        queue.async { [weak self] in
+            guard let self else { return }
             switch action {
             case "down":
+                self.pressedKeyCodes.insert(keyCode)
                 if let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: true) {
+                    if !eventFlags.isEmpty { e.flags = eventFlags }
                     e.post(tap: .cghidEventTap)
                 }
             case "up":
+                self.pressedKeyCodes.remove(keyCode)
                 if let e = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: false) {
+                    if !eventFlags.isEmpty { e.flags = eventFlags }
                     e.post(tap: .cghidEventTap)
                 }
             case "tap":
                 if let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: true),
                    let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: false) {
+                    if !eventFlags.isEmpty {
+                        down.flags = eventFlags
+                        up.flags = eventFlags
+                    }
                     down.post(tap: .cghidEventTap)
                     up.post(tap: .cghidEventTap)
                 }
             default:
                 break
             }
+        }
+    }
+
+    /// Injects arbitrary Unicode text (Chinese, English, symbols, emoji) directly via CGEvent,
+    /// independent of the Mac's currently active input method.
+    public func handleText(_ text: String) {
+        guard !text.isEmpty else { return }
+        let utf16 = Array(text.utf16)
+        queue.async {
+            let chunkSize = 16
+            var idx = 0
+            while idx < utf16.count {
+                let end = min(idx + chunkSize, utf16.count)
+                var slice = Array(utf16[idx..<end])
+                if let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
+                   let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) {
+                    slice.withUnsafeMutableBufferPointer { buf in
+                        guard let base = buf.baseAddress else { return }
+                        down.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: base)
+                        up.keyboardSetUnicodeString(stringLength: buf.count, unicodeString: base)
+                    }
+                    down.post(tap: .cghidEventTap)
+                    up.post(tap: .cghidEventTap)
+                }
+                idx = end
+            }
+        }
+    }
+
+    /// Releases any held keys to prevent stuck keys if the iPad client loses focus or disconnects.
+    public func releaseAllKeys() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            for keyCode in self.pressedKeyCodes {
+                if let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: false) {
+                    up.post(tap: .cghidEventTap)
+                }
+            }
+            self.pressedKeyCodes.removeAll()
         }
     }
 

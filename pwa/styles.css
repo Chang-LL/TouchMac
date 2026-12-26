@@ -192,7 +192,8 @@ html, body {
   margin-top: 2px;
 }
 
-.select-input {
+.select-input,
+.text-input {
   width: 100%;
   background: var(--surface);
   color: var(--text);
@@ -201,6 +202,17 @@ html, body {
   padding: 8px 10px;
   font-size: 13px;
   outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.text-input:focus {
+  border-color: var(--accent);
+}
+
+.macro-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .two-col {
@@ -477,6 +489,126 @@ input[type="range"] {
 }
 .pill-btn:active {
   transform: scale(0.95);
+}
+
+/* Bottom-Left Customizable Game Shortcut Bar */
+.game-macro-bar {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left, 12px));
+  bottom: max(12px, env(safe-area-inset-bottom, 12px));
+  max-width: min(62vw, 520px);
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.macro-key-btn {
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 700;
+  min-width: 34px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.macro-key-btn:active {
+  background: var(--accent-strong);
+  transform: scale(0.94);
+}
+
+/* Hidden Offscreen IME Input (16px avoids Safari auto-zoom) */
+.ime-input {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0.01;
+  font-size: 16px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+}
+
+/* Floating Accessory Bar Above Soft Keyboard */
+.kb-accessory-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px max(10px, env(safe-area-inset-right, 10px)) 7px max(10px, env(safe-area-inset-left, 10px));
+  background: rgba(18, 23, 34, 0.94);
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.kb-acc-scroll {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.kb-acc-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.kb-key {
+  flex: 0 0 auto;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.09);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 38px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.kb-key:active {
+  background: var(--accent-strong);
+}
+.kb-key.armed {
+  background: var(--accent-strong);
+  border-color: var(--accent);
+  color: #fff;
+}
+.kb-key.locked {
+  background: #7c3aed;
+  border-color: #a78bfa;
+  color: #fff;
+}
+.kb-close {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.kb-sep {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.15);
+  flex: 0 0 auto;
 }
 
 /* Initial Connect Overlay */

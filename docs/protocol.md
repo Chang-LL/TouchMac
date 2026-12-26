@@ -75,11 +75,20 @@ Every binary WebSocket frame starts with a 1-byte packet type header:
   ```
 - `key`:
   ```json
-  { "type": "key", "action": "tap|down|up", "keyCode": 53 }
+  { "type": "key", "action": "tap|down|up", "keyCode": 8, "flags": ["cmd"] }
+  ```
+- `text`:
+  ```json
+  { "type": "text", "text": "杀戮尖塔" }
+  ```
+  Injects arbitrary UTF-16 Unicode text directly via `CGEvent.keyboardSetUnicodeString` independent of macOS active IME.
+- `releaseAllKeys`:
+  ```json
+  { "type": "releaseAllKeys" }
   ```
 - `config`:
   ```json
-  { "type": "config", "mode": "jpeg|h264", "quality": 82, "fps": 30, "maxWidth": 1600, "audioEnabled": true, "sourceId": "display:1" }
+  { "type": "config", "mode": "jpeg|h264", "quality": 92, "fps": 30, "maxWidth": 2560, "audioEnabled": true, "muteMacWhileConnected": true, "losslessStill": true, "sourceId": "display:1" }
   ```
 - `refreshSources`: Requests an updated list of displays and windows.
 - `requestKeyframe`: Requests an immediate IDR keyframe (for H.264 mode) or fresh JPEG frame.

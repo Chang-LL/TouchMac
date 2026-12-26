@@ -189,6 +189,17 @@ struct MenuBarContentView: View {
                 .controlSize(.small)
             }
 
+            Toggle("连接时自动静音 Mac 扬声器（断开恢复）", isOn: Binding(
+                get: { server.config.muteMacWhileConnected },
+                set: { enabled in
+                    var c = server.config
+                    c.muteMacWhileConnected = enabled
+                    server.applyConfig(c)
+                }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
             Divider()
 
             // Footer actions

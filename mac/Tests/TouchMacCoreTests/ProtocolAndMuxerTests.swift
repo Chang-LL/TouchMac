@@ -102,6 +102,22 @@ final class ProtocolAndMuxerTests: XCTestCase {
         XCTAssertEqual(png.readUInt32BE(at: 5), 99)
         XCTAssertEqual(png.count, 13)
     }
+
+    func testKeyboardFlagsAndUnicodeControlMessageDecoding() throws {
+        let flags = InputInjector.cgEventFlags(from: ["cmd", "shift", "opt", "ctrl"])
+        XCTAssertTrue(flags.contains(.maskCommand))
+        XCTAssertTrue(flags.contains(.maskShift))
+        XCTAssertTrue(flags.contains(.maskAlternate))
+        XCTAssertTrue(flags.contains(.maskControl))
+
+        let json = """
+        {"type":"text","text":"杀戮尖塔","muteMacWhileConnected":true}
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(ClientControlMessage.self, from: json)
+        XCTAssertEqual(decoded.type, "text")
+        XCTAssertEqual(decoded.text, "杀戮尖塔")
+        XCTAssertEqual(decoded.muteMacWhileConnected, true)
+    }
 }
 
 private extension Data {

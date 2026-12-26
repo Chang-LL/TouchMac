@@ -50,6 +50,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
     public var fps: Int // 15...60
     public var maxWidth: Int // 960...3840
     public var audioEnabled: Bool
+    public var muteMacWhileConnected: Bool
     public var losslessStill: Bool
     public var sourceId: String?
 
@@ -59,6 +60,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
         fps: Int = 30,
         maxWidth: Int = 2560,
         audioEnabled: Bool = true,
+        muteMacWhileConnected: Bool = true,
         losslessStill: Bool = true,
         sourceId: String? = nil
     ) {
@@ -67,6 +69,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
         self.fps = fps
         self.maxWidth = maxWidth
         self.audioEnabled = audioEnabled
+        self.muteMacWhileConnected = muteMacWhileConnected
         self.losslessStill = losslessStill
         self.sourceId = sourceId
     }
@@ -98,11 +101,14 @@ public struct ClientControlMessage: Decodable, Sendable {
     public let dx: Double?
     public let dy: Double?
     public let keyCode: UInt16?
+    public let flags: [String]?
+    public let text: String?
     public let mode: VideoMode?
     public let quality: Int?
     public let fps: Int?
     public let maxWidth: Int?
     public let audioEnabled: Bool?
+    public let muteMacWhileConnected: Bool?
     public let losslessStill: Bool?
     public let sourceId: String?
 }
@@ -119,6 +125,7 @@ public struct HelloMessage: Encodable, Sendable {
     public let fps: Int
     public let maxWidth: Int
     public let audioEnabled: Bool
+    public let muteMacWhileConnected: Bool
     public let losslessStill: Bool
     public let codec: String?
     public let sourceWidth: Int
