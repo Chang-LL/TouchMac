@@ -1,5 +1,7 @@
 # TouchMac
 
+[![CI](https://github.com/Chang-LL/TouchMac/actions/workflows/ci.yml/badge.svg)](https://github.com/Chang-LL/TouchMac/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Chang-LL/TouchMac?label=Release)](https://github.com/Chang-LL/TouchMac/releases)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000000?logo=apple)](https://www.apple.com/macos/)
 [![Swift 5.10+](https://img.shields.io/badge/Swift-5.10%2B-F05138?logo=swift&logoColor=white)](https://swift.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8.svg)](./LICENSE)
@@ -53,7 +55,13 @@ TouchMac/
 
 ## 快速开始
 
-### 1. 构建并启动 Mac 应用（推荐）
+### 方式一：直接下载预编译安装包（GitHub Releases）
+
+前往 [Releases 页面](https://github.com/Chang-LL/TouchMac/releases) 下载最新的 `TouchMac-v*-macos-arm64.dmg`（或 `.zip`），拖入「应用程序」文件夹即可。
+
+> 首次打开如遇 macOS 常规未签名提示，可在终端执行一次 `xattr -cr /Applications/TouchMac.app` 后再双击打开。
+
+### 方式二：从源码一键打包并启动
 
 ```bash
 git clone https://github.com/Chang-LL/TouchMac.git
@@ -61,7 +69,7 @@ cd TouchMac
 ./mac/run-app.sh
 ```
 
-该脚本会自动打包并启动标准的 `dist/TouchMac.app`（带 `Info.plist` 和 Bundle ID，macOS 系统权限弹窗与「屏幕录制 / 辅助功能」列表识别最稳定）。
+该脚本会自动打包并启动标准的 `dist/TouchMac.app`（带应用图标、`Info.plist` 和 Bundle ID，macOS 系统权限弹窗与「屏幕录制 / 辅助功能」列表识别最稳定）。
 
 > 也可以用于开发调试：`cd mac && swift run TouchMacApp`（注意通过终端运行时，部分系统权限可能归属到你的终端应用）。
 

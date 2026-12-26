@@ -1,0 +1,89 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    name: Build & Publish macOS Release
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine release version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests & PWA syntax check
+        run: |
+          cd mac
+          swift test
+          cd ..
+          node --check pwa/app.js
+
+      - name: Package TouchMac.app (.zip + .dmg + SHA256SUMS)
+        run: |
+          chmod +x mac/package-app.sh
+          ./mac/package-app.sh --version "${{ steps.meta.outputs.version }}" --archive
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          NOTES_FILE="dist/RELEASE_NOTES.md"
+
+          printf '%s\n' \
+            "## TouchMac ${TAG}" \
+            "" \
+            "### 安装说明（macOS 14+ Apple Silicon）" \
+            "1. 下载下方 \`TouchMac-v${VERSION}-macos-arm64.dmg\`（或 \`.zip\`），将 **TouchMac.app** 拖入 \`Applications\`（应用程序）文件夹。" \
+            "2. 由于本开源版本使用本地自签名（未购买 Apple Developer 公证），首次打开若遇到 macOS「无法验证开发者 / 已损坏」提示，请在终端执行一次：" \
+            '   ```bash' \
+            "   xattr -cr /Applications/TouchMac.app" \
+            '   ```' \
+            "   然后重新双击打开即可。" \
+            "3. 首次运行后，点击顶部菜单栏 **TouchMac** 图标，按引导授予 **屏幕录制** 与 **辅助功能** 权限，并用 iPad 扫码连接。" \
+            "" \
+            "### 校验文件" \
+            "下载 \`SHA256SUMS.txt\` 可使用 \`shasum -a 256 -c SHA256SUMS.txt\` 校验安装包完整性。" \
+            > "$NOTES_FILE"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/TouchMac-v${VERSION}-macos-*.zip \
+              dist/TouchMac-v${VERSION}-macos-*.dmg \
+              dist/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create "$TAG" \
+              dist/TouchMac-v${VERSION}-macos-*.zip \
+              dist/TouchMac-v${VERSION}-macos-*.dmg \
+              dist/SHA256SUMS.txt \
+              --title "TouchMac ${TAG}" \
+              --notes-file "$NOTES_FILE" \
+              --generate-notes
+          fi

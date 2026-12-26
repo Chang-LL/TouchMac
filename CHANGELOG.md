@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to **TouchMac** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- **macOS Native Server (`TouchMacCore` + `TouchMacApp`)**: Zero third-party dependencies using `ScreenCaptureKit`, `VideoToolbox`, `Network.framework`, `CoreAudio`, and `IOKit`.
+- **Dual Video Engines**:
+  - *Sharp Mode* (Retina `captureResolution = .best`, 2560px default, 92% JPEG + 220ms progressive lossless PNG still refinement).
+  - *H.264 fMP4 Mode* (`VideoToolbox` hardware H.264 + ISO BMFF fMP4 muxer for Safari `ManagedMediaSource` / `MediaSource`).
+- **System Audio + Auto-Mute**: Real-time 48kHz PCM audio streaming with automatic Mac speaker mute while connected (restored on disconnect).
+- **iPad Safari Fullscreen PWA (`pwa/`)**:
+  - Direct-touch single-tap / drag / two-finger right-click / two-finger scroll + hover inspection mode.
+  - 3-layer keyboard: native iPadOS soft keyboard (with Unicode Chinese/English injection + floating modifier/arrow accessory bar), external physical keyboard passthrough, and customizable game shortcut bar.
+  - Collapsible control sidebar (`[` shortcut + `localStorage` persistence) and standalone top status-bar safe offset.
+- **LAN Security & Anti-Self-Control**:
+  - Floating Mac approval panel with 4-digit verification code, IP display, Always Allow / Allow Once / Deny, and trusted device revocation.
+  - 3-layer isolation ensuring remote iPad input cannot view or interact with TouchMac's own approval/control UI.
+- **Power & Packaging**:
+  - Route 1 auto keep-awake (`IOPMAssertion`) + optional plugged-in Clamshell virtual display toggle (auto-tears down on disconnect).
+  - Native macOS `AppIcon.icns` + iPad Home Screen PNG icons + `.zip`/`.dmg` GitHub Release CD workflow.
