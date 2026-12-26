@@ -47,15 +47,17 @@ TouchMac/
 
 ## 快速开始
 
-### 1. 启动 Mac 服务端
+### 1. 构建并启动 Mac 应用（推荐）
 
 ```bash
 git clone https://github.com/Chang-LL/TouchMac.git
-cd TouchMac/mac
-swift run TouchMacApp
+cd TouchMac
+./mac/run-app.sh
 ```
 
-启动后，顶部菜单栏会出现 **TouchMac** 图标，终端也会打印局域网访问地址（默认端口 `8765`）。
+该脚本会自动打包并启动标准的 `dist/TouchMac.app`（带 `Info.plist` 和 Bundle ID，macOS 系统权限弹窗与「屏幕录制 / 辅助功能」列表识别最稳定）。
+
+> 也可以用于开发调试：`cd mac && swift run TouchMacApp`（注意通过终端运行时，部分系统权限可能归属到你的终端应用）。
 
 ### 2. 授予系统权限（首次运行）
 

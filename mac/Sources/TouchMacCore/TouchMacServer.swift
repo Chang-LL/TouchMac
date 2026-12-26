@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreGraphics
+import AppKit
 
 @MainActor
 public final class TouchMacServer: ObservableObject {
@@ -42,6 +43,11 @@ public final class TouchMacServer: ObservableObject {
             }
         }
 
+        if let resourceURL = Bundle.main.resourceURL?.appendingPathComponent("pwa"),
+           fm.fileExists(atPath: resourceURL.appendingPathComponent("index.html").path) {
+            return resourceURL
+        }
+
         let cwd = URL(fileURLWithPath: fm.currentDirectoryPath)
         let candidates = [
             cwd.appendingPathComponent("pwa"),
@@ -75,12 +81,42 @@ public final class TouchMacServer: ObservableObject {
 
     public func requestPermissions() {
         if !ScreenCaptureEngine.hasScreenRecordingPermission() {
-            ScreenCaptureEngine.requestScreenRecordingPermission()
-        }
-        if !InputInjector.hasAccessibilityPermission() {
-            InputInjector.requestAccessibilityPermission()
+            requestScreenRecordingPermission()
+        } else if !InputInjector.hasAccessibilityPermission() {
+            requestAccessibilityPermission()
         }
         refreshPermissions()
+    }
+
+    public func requestScreenRecordingPermission() {
+        ScreenCaptureEngine.requestScreenRecordingPermission()
+        // Triggering SCShareableContent also prompts macOS on Sequoia/Tahoe+
+        Task {
+            _ = try? await captureEngine.listSources()
+            refreshPermissions()
+        }
+        openPrivacySettings(anchor: "Privacy_ScreenCapture")
+    }
+
+    public func requestAccessibilityPermission() {
+        InputInjector.requestAccessibilityPermission()
+        openPrivacySettings(anchor: "Privacy_Accessibility")
+    }
+
+    public func openPrivacySettings(anchor: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    public func revealExecutableInFinder() {
+        let targetURL: URL
+        if Bundle.main.bundlePath.hasSuffix(".app") {
+            targetURL = Bundle.main.bundleURL
+        } else {
+            targetURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([targetURL])
     }
 
     public func start() {

@@ -13,6 +13,7 @@ DerivedData/
 *.swp
 *.swo
 
-# Local configs / logs
+# Local configs / logs / built app bundles
 *.log
 .env
+dist/

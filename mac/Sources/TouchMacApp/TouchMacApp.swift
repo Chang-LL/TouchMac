@@ -66,17 +66,32 @@ struct MenuBarContentView: View {
 
             // Permissions checklist
             if !server.permissions.screenRecording || !server.permissions.accessibility {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("需要系统权限")
                         .font(.subheadline.bold())
                         .foregroundStyle(.orange)
 
-                    permissionRow(title: "屏幕录制（抓屏 + 游戏声音）", granted: server.permissions.screenRecording)
-                    permissionRow(title: "辅助功能（触控模拟鼠标点击）", granted: server.permissions.accessibility)
+                    permissionRow(
+                        title: "屏幕录制（抓屏 + 声音）",
+                        granted: server.permissions.screenRecording,
+                        actionTitle: "去开启",
+                        action: { server.requestScreenRecordingPermission() }
+                    )
+                    permissionRow(
+                        title: "辅助功能（触控模拟鼠标）",
+                        granted: server.permissions.accessibility,
+                        actionTitle: "去开启",
+                        action: { server.requestAccessibilityPermission() }
+                    )
+
+                    Text("若列表里没看到 TouchMac，点「定位程序」将其拖入系统设置列表，或勾选运行它的终端，开启后重启即可。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     HStack {
-                        Button("请求授权") {
-                            server.requestPermissions()
+                        Button("定位程序") {
+                            server.revealExecutableInFinder()
                         }
                         Button("刷新状态") {
                             server.refreshPermissions()
@@ -192,13 +207,23 @@ struct MenuBarContentView: View {
         .frame(width: 340)
     }
 
-    private func permissionRow(title: String, granted: Bool) -> some View {
+    private func permissionRow(
+        title: String,
+        granted: Bool,
+        actionTitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
         HStack(spacing: 6) {
             Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(granted ? .green : .orange)
                 .font(.caption)
             Text(title)
                 .font(.caption)
+            Spacer()
+            if !granted {
+                Button(actionTitle, action: action)
+                    .controlSize(.mini)
+            }
         }
     }
 }
