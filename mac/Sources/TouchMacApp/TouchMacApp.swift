@@ -5,13 +5,19 @@ import TouchMacCore
 @main
 struct TouchMacApp: App {
     @StateObject private var server: TouchMacServer
+    private let approvalPanel = ApprovalPanelController()
 
     init() {
         // Keep app running cleanly as a menu-bar accessory without cluttering the Dock
         NSApplication.shared.setActivationPolicy(.accessory)
         let srv = TouchMacServer(port: 8765)
         _server = StateObject(wrappedValue: srv)
-        DispatchQueue.main.async {
+        let panel = approvalPanel
+        DispatchQueue.main.async { [srv] in
+            srv.onPendingRequestsChanged = { [weak srv] requests in
+                guard let srv else { return }
+                panel.sync(with: requests, server: srv)
+            }
             srv.start()
             print("[TouchMac] Ready at \(srv.lanURL)")
             print("[TouchMac] Serving PWA from \(srv.pwaDirectory.path)")
@@ -200,12 +206,54 @@ struct MenuBarContentView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            Toggle("新设备连接需要 Mac 确认", isOn: $server.requireApproval)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+            // Pending approval banner (also shown in floating confirmation window)
+            if let pending = server.pendingRequests.first {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("待确认连接：\(pending.deviceName)（核对码 \(pending.verificationCode)）")
+                        .font(.caption.bold())
+                        .foregroundStyle(.blue)
+                    HStack {
+                        Button("始终允许") { server.approveRequest(id: pending.id, trustPermanently: true) }
+                            .buttonStyle(.borderedProminent)
+                        Button("仅本次") { server.approveRequest(id: pending.id, trustPermanently: false) }
+                        Button("拒绝", role: .destructive) { server.denyRequest(id: pending.id) }
+                    }
+                    .controlSize(.small)
+                }
+                .padding(8)
+                .background(Color.blue.opacity(0.1))
+                .cornerRadius(8)
+            }
+
+            // Trusted devices summary
+            if !server.trustedDevices.isEmpty {
+                HStack {
+                    Text("已信任设备：\(server.trustedDevices.count) 台")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("全部撤销") {
+                        server.revokeAllTrustedDevices()
+                    }
+                    .controlSize(.mini)
+                }
+            }
+
             Divider()
 
             // Footer actions
             HStack {
                 Button(server.isRunning ? "停止服务" : "启动服务") {
                     if server.isRunning { server.stop() } else { server.start() }
+                }
+                if server.connectedClientCount > 0 {
+                    Button("断开设备") {
+                        server.disconnectAllClients()
+                    }
                 }
                 Spacer()
                 Button("退出") {

@@ -91,6 +91,45 @@ public struct PermissionStatus: Codable, Equatable, Sendable {
     }
 }
 
+public struct TrustedDevice: Codable, Identifiable, Equatable, Sendable {
+    public let id: String // client deviceId
+    public let name: String
+    public let lastIP: String
+    public let approvedAt: Date
+
+    public init(id: String, name: String, lastIP: String, approvedAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.lastIP = lastIP
+        self.approvedAt = approvedAt
+    }
+}
+
+public struct PendingConnectionRequest: Identifiable, Equatable, Sendable {
+    public let id: UUID // WebSocketClient.id
+    public let deviceId: String
+    public let deviceName: String
+    public let remoteIP: String
+    public let verificationCode: String
+    public let requestedAt: Date
+
+    public init(
+        id: UUID,
+        deviceId: String,
+        deviceName: String,
+        remoteIP: String,
+        verificationCode: String,
+        requestedAt: Date = Date()
+    ) {
+        self.id = id
+        self.deviceId = deviceId
+        self.deviceName = deviceName
+        self.remoteIP = remoteIP
+        self.verificationCode = verificationCode
+        self.requestedAt = requestedAt
+    }
+}
+
 // MARK: - Client -> Server JSON messages
 
 public struct ClientControlMessage: Decodable, Sendable {
@@ -103,6 +142,8 @@ public struct ClientControlMessage: Decodable, Sendable {
     public let keyCode: UInt16?
     public let flags: [String]?
     public let text: String?
+    public let deviceId: String?
+    public let deviceName: String?
     public let mode: VideoMode?
     public let quality: Int?
     public let fps: Int?
@@ -151,6 +192,17 @@ public struct StreamInfoMessage: Encodable, Sendable {
 
 public struct ErrorMessage: Encodable, Sendable {
     public let type = "error"
+    public let message: String
+}
+
+public struct AuthPendingMessage: Encodable, Sendable {
+    public let type = "authPending"
+    public let hostName: String
+    public let verificationCode: String
+}
+
+public struct AuthDeniedMessage: Encodable, Sendable {
+    public let type = "authDenied"
     public let message: String
 }
 

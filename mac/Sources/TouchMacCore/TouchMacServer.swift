@@ -14,9 +14,19 @@ public final class TouchMacServer: ObservableObject {
     @Published public private(set) var permissions: PermissionStatus
     @Published public private(set) var statusMessage: String = "未启动"
     @Published public var config: StreamConfig = StreamConfig()
+    @Published public var requireApproval: Bool {
+        didSet { UserDefaults.standard.set(requireApproval, forKey: Self.requireApprovalKey) }
+    }
+    @Published public private(set) var trustedDevices: [TrustedDevice] = []
+    @Published public private(set) var pendingRequests: [PendingConnectionRequest] = []
+
+    public var onPendingRequestsChanged: (([PendingConnectionRequest]) -> Void)?
 
     public let port: UInt16
     public let pwaDirectory: URL
+
+    private static let requireApprovalKey = "TouchMac.requireApproval"
+    private static let trustedDevicesKey = "TouchMac.trustedDevices"
 
     private let captureEngine = ScreenCaptureEngine()
     private let videoEncoder = DualVideoEncoder()
@@ -32,6 +42,12 @@ public final class TouchMacServer: ObservableObject {
             screenRecording: ScreenCaptureEngine.hasScreenRecordingPermission(),
             accessibility: InputInjector.hasAccessibilityPermission()
         )
+        if UserDefaults.standard.object(forKey: Self.requireApprovalKey) != nil {
+            self.requireApproval = UserDefaults.standard.bool(forKey: Self.requireApprovalKey)
+        } else {
+            self.requireApproval = true
+        }
+        self.trustedDevices = Self.loadTrustedDevices()
         wireCallbacks()
     }
 
@@ -156,6 +172,8 @@ public final class TouchMacServer: ObservableObject {
     public func stop() {
         stopCaptureTask?.cancel()
         stopCaptureTask = nil
+        pendingRequests.removeAll()
+        onPendingRequestsChanged?([])
         inputInjector.releaseAllKeys()
         audioController.restoreMacMuteStateIfNeeded()
         webServer?.stop()
@@ -167,6 +185,72 @@ public final class TouchMacServer: ObservableObject {
             isCapturing = false
             statusMessage = "已停止"
         }
+    }
+
+    // MARK: - Device Approval & Trust Management
+
+    public func approveRequest(id: UUID, trustPermanently: Bool) {
+        guard let idx = pendingRequests.firstIndex(where: { $0.id == id }) else { return }
+        let request = pendingRequests.remove(at: idx)
+        onPendingRequestsChanged?(pendingRequests)
+
+        if trustPermanently {
+            upsertTrustedDevice(TrustedDevice(id: request.deviceId, name: request.deviceName, lastIP: request.remoteIP))
+        }
+
+        if let client = webServer?.client(withID: id) {
+            authorizeClient(client)
+        }
+    }
+
+    public func denyRequest(id: UUID) {
+        if let idx = pendingRequests.firstIndex(where: { $0.id == id }) {
+            pendingRequests.remove(at: idx)
+            onPendingRequestsChanged?(pendingRequests)
+        }
+        if let client = webServer?.client(withID: id) {
+            client.sendJSON(AuthDeniedMessage(message: "Mac 端已拒绝本次连接请求"))
+            client.close()
+        }
+    }
+
+    public func revokeTrustedDevice(id: String) {
+        trustedDevices.removeAll { $0.id == id }
+        saveTrustedDevices()
+    }
+
+    public func revokeAllTrustedDevices() {
+        trustedDevices.removeAll()
+        saveTrustedDevices()
+        disconnectAllClients()
+    }
+
+    public func disconnectAllClients() {
+        for client in webServer?.connectedClients() ?? [] {
+            client.close()
+        }
+        pendingRequests.removeAll()
+        onPendingRequestsChanged?([])
+    }
+
+    private func upsertTrustedDevice(_ device: TrustedDevice) {
+        trustedDevices.removeAll { $0.id == device.id }
+        trustedDevices.insert(device, at: 0)
+        saveTrustedDevices()
+    }
+
+    private func saveTrustedDevices() {
+        if let data = try? JSONEncoder().encode(trustedDevices) {
+            UserDefaults.standard.set(data, forKey: Self.trustedDevicesKey)
+        }
+    }
+
+    private static func loadTrustedDevices() -> [TrustedDevice] {
+        guard let data = UserDefaults.standard.data(forKey: Self.trustedDevicesKey),
+              let list = try? JSONDecoder().decode([TrustedDevice].self, from: data) else {
+            return []
+        }
+        return list
     }
 
     public func refreshSources() async {
@@ -234,7 +318,7 @@ public final class TouchMacServer: ObservableObject {
         }
 
         captureEngine.onAudioPCM = { [weak self] pcmData, sampleRate, channels in
-            guard let self, let clients = self.webServer?.connectedClients(), !clients.isEmpty else { return }
+            guard let self, let clients = self.webServer?.authorizedClients(), !clients.isEmpty else { return }
             let packet = PacketBuilder.makeAudioPCM(sampleRate: sampleRate, channels: channels, pcmData: pcmData)
             for client in clients {
                 client.sendAudioPCM(packet)
@@ -250,7 +334,7 @@ public final class TouchMacServer: ObservableObject {
         }
 
         videoEncoder.onJPEGFrame = { [weak self] jpegData, width, height, seq in
-            guard let self, let clients = self.webServer?.connectedClients(), !clients.isEmpty else { return }
+            guard let self, let clients = self.webServer?.authorizedClients(), !clients.isEmpty else { return }
             let packet = PacketBuilder.makeJPEGFrame(width: width, height: height, seq: seq, jpegData: jpegData)
             for client in clients {
                 client.sendJPEGFrameIfReady(packet)
@@ -258,7 +342,7 @@ public final class TouchMacServer: ObservableObject {
         }
 
         videoEncoder.onPNGFrame = { [weak self] pngData, width, height, seq in
-            guard let self, let clients = self.webServer?.connectedClients(), !clients.isEmpty else { return }
+            guard let self, let clients = self.webServer?.authorizedClients(), !clients.isEmpty else { return }
             let packet = PacketBuilder.makePNGFrame(width: width, height: height, seq: seq, pngData: pngData)
             for client in clients {
                 client.sendLosslessStillFrame(packet)
@@ -278,7 +362,7 @@ public final class TouchMacServer: ObservableObject {
                     activeSourceId: self.activeSource?.id ?? self.config.sourceId,
                     audioEnabled: self.config.audioEnabled
                 )
-                for client in self.webServer?.connectedClients() ?? [] {
+                for client in self.webServer?.authorizedClients() ?? [] {
                     client.sendJSON(info)
                     client.sendH264Init(packet)
                 }
@@ -286,7 +370,7 @@ public final class TouchMacServer: ObservableObject {
         }
 
         videoEncoder.onH264Fragment = { [weak self] fragmentData, isKeyframe, seq in
-            guard let self, let clients = self.webServer?.connectedClients(), !clients.isEmpty else { return }
+            guard let self, let clients = self.webServer?.authorizedClients(), !clients.isEmpty else { return }
             let packet = PacketBuilder.makeH264Fragment(isKeyframe: isKeyframe, seq: seq, fragmentData: fragmentData)
             var shouldRequestKeyframe = false
             for client in clients {
@@ -301,9 +385,54 @@ public final class TouchMacServer: ObservableObject {
     }
 
     private func handleClientConnected(_ client: WebSocketClient) {
+        // Wait for the client's `auth` handshake before authorizing or starting screen capture.
+        if !requireApproval {
+            authorizeClient(client)
+        }
+    }
+
+    private func handleClientAuth(client: WebSocketClient, deviceId: String, deviceName: String) {
+        if client.isAuthorized { return }
+        let cleanId = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanName = deviceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "iPad 设备" : deviceName
+
+        if !requireApproval {
+            authorizeClient(client)
+            return
+        }
+
+        if !cleanId.isEmpty, trustedDevices.contains(where: { $0.id == cleanId }) {
+            upsertTrustedDevice(TrustedDevice(id: cleanId, name: cleanName, lastIP: client.remoteAddress))
+            authorizeClient(client)
+            return
+        }
+
+        // Not trusted yet -> queue Mac approval prompt and send 4-digit verification code
+        let code = String(format: "%04d", Int.random(in: 1000...9999))
+        let req = PendingConnectionRequest(
+            id: client.id,
+            deviceId: cleanId.isEmpty ? client.id.uuidString : cleanId,
+            deviceName: cleanName,
+            remoteIP: client.remoteAddress,
+            verificationCode: code
+        )
+        pendingRequests.removeAll { $0.id == client.id }
+        pendingRequests.append(req)
+        statusMessage = "待确认连接：\(cleanName)（\(code)）"
+        client.sendJSON(AuthPendingMessage(
+            hostName: Host.current().localizedName ?? "Mac",
+            verificationCode: code
+        ))
+        onPendingRequestsChanged?(pendingRequests)
+    }
+
+    private func authorizeClient(_ client: WebSocketClient) {
+        guard !client.isAuthorized else { return }
+        client.setAuthorized(true)
+
         stopCaptureTask?.cancel()
         stopCaptureTask = nil
-        connectedClientCount = webServer?.clientCount ?? 0
+        connectedClientCount = webServer?.authorizedClientCount ?? 0
         statusMessage = "已连接 \(connectedClientCount) 台设备"
         refreshPermissions()
         syncMacMuteState()
@@ -341,11 +470,22 @@ public final class TouchMacServer: ObservableObject {
     }
 
     private func handleClientDisconnected(_ client: WebSocketClient) {
-        inputInjector.releaseAllKeys()
-        connectedClientCount = webServer?.clientCount ?? 0
+        if pendingRequests.contains(where: { $0.id == client.id }) {
+            pendingRequests.removeAll { $0.id == client.id }
+            onPendingRequestsChanged?(pendingRequests)
+        }
+
+        let wasAuthorized = client.isAuthorized
+        connectedClientCount = webServer?.authorizedClientCount ?? 0
+        if wasAuthorized {
+            inputInjector.releaseAllKeys()
+        }
+
         if connectedClientCount == 0 {
             audioController.restoreMacMuteStateIfNeeded()
-            statusMessage = "等待 iPad 连接（\(lanURL)）"
+            if pendingRequests.isEmpty {
+                statusMessage = "等待 iPad 连接（\(lanURL)）"
+            }
             // Brief grace period so page reloads don't thrash ScreenCaptureKit
             stopCaptureTask?.cancel()
             stopCaptureTask = Task { [weak self] in
@@ -364,6 +504,18 @@ public final class TouchMacServer: ObservableObject {
               let msg = try? JSONDecoder().decode(ClientControlMessage.self, from: data) else {
             return
         }
+
+        if msg.type == "auth" {
+            let devId = msg.deviceId ?? ""
+            let devName = msg.deviceName ?? "iPad 设备"
+            Task { @MainActor [weak self] in
+                self?.handleClientAuth(client: client, deviceId: devId, deviceName: devName)
+            }
+            return
+        }
+
+        // Strict authorization gate: ignore ALL input and config commands from unapproved clients.
+        guard client.isAuthorized else { return }
 
         // Fast-path input events directly without hopping to MainActor!
         switch msg.type {
@@ -474,7 +626,7 @@ public final class TouchMacServer: ObservableObject {
     }
 
     private func broadcastJSON<T: Encodable>(_ value: T) {
-        for client in webServer?.connectedClients() ?? [] {
+        for client in webServer?.authorizedClients() ?? [] {
             client.sendJSON(value)
         }
     }

@@ -58,12 +58,18 @@ Every binary WebSocket frame starts with a 1-byte packet type header:
 ## 2. JSON Control Messages (Text WebSocket Frames)
 
 ### Server -> Client
-- `hello`: Initial state with available sources, current config, permissions, and server info.
+- `authPending`: Sent to unapproved clients while waiting for Mac-side user confirmation (`hostName`, `verificationCode`). No video/audio/sources are transmitted until approved.
+- `authDenied`: Sent when the Mac user rejects the connection request; the server immediately closes the socket.
+- `hello`: Initial state sent after approval, with available sources, current config, permissions, and server info.
 - `sources`: Updated list of captureable displays and windows.
 - `streamInfo`: Emitted whenever video mode, codec string, or source dimensions change.
 - `error`: Non-fatal status or permission warning message.
 
 ### Client -> Server
+- `auth` (must be sent first on WebSocket open):
+  ```json
+  { "type": "auth", "deviceId": "uuid-persisted-on-client", "deviceName": "iPad (Safari)" }
+  ```
 - `mouse`:
   ```json
   { "type": "mouse", "action": "move|down|drag|up|rightClick|doubleClick", "x": 0.5, "y": 0.5 }

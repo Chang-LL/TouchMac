@@ -118,6 +118,23 @@ final class ProtocolAndMuxerTests: XCTestCase {
         XCTAssertEqual(decoded.text, "杀戮尖塔")
         XCTAssertEqual(decoded.muteMacWhileConnected, true)
     }
+
+    func testAuthHandshakeAndTrustedDeviceCodable() throws {
+        let authJSON = """
+        {"type":"auth","deviceId":"ipad-001","deviceName":"iPad (Safari)"}
+        """.data(using: .utf8)!
+        let authMsg = try JSONDecoder().decode(ClientControlMessage.self, from: authJSON)
+        XCTAssertEqual(authMsg.type, "auth")
+        XCTAssertEqual(authMsg.deviceId, "ipad-001")
+        XCTAssertEqual(authMsg.deviceName, "iPad (Safari)")
+
+        let trusted = TrustedDevice(id: "ipad-001", name: "iPad (Safari)", lastIP: "192.168.1.25")
+        let encoded = try JSONEncoder().encode([trusted])
+        let restored = try JSONDecoder().decode([TrustedDevice].self, from: encoded)
+        XCTAssertEqual(restored.count, 1)
+        XCTAssertEqual(restored.first?.id, "ipad-001")
+        XCTAssertEqual(restored.first?.lastIP, "192.168.1.25")
+    }
 }
 
 private extension Data {

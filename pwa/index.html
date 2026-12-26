@@ -234,12 +234,16 @@
         <button id="closeKeyboardBtn" class="kb-key kb-close" type="button">收起</button>
       </div>
 
-      <!-- Initial Connect Overlay (also unlocks Safari AudioContext) -->
+      <!-- Initial Connect & Mac Approval Overlay (also unlocks Safari AudioContext) -->
       <div id="connectOverlay" class="connect-overlay">
         <div class="connect-card">
           <img src="/icon.svg" alt="TouchMac" class="connect-logo" />
           <h1>TouchMac</h1>
           <p id="overlayDesc">局域网低延迟触控远程控制 Mac<br/>点击下方按钮开始连接并启用游戏声音</p>
+          <div id="verifyCodeBox" class="verify-code-box hidden">
+            <span class="verify-label">Mac 确认核对码</span>
+            <span id="verifyCodeValue" class="verify-value">----</span>
+          </div>
           <button id="startConnectBtn" class="start-btn" type="button">开始连接</button>
           <div class="overlay-tip">提示：在 Safari 点击「分享 → 添加到主屏幕」可获得全屏无边框体验</div>
         </div>

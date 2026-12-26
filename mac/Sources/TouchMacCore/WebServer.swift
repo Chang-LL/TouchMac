@@ -121,14 +121,29 @@ public enum WebSocketCodec {
 
 public final class WebSocketClient: @unchecked Sendable {
     public let id: UUID = UUID()
+    public let remoteAddress: String
     private let connection: NWConnection
     private let queue: DispatchQueue
     private let sendLock = NSLock()
     private var isClosed = false
+    private var _isAuthorized = false
     private var inFlightJPEG = false
     private var inFlightH264Count = 0
     private var inFlightAudioCount = 0
     private var awaitingH264Keyframe = true
+
+    public var isAuthorized: Bool {
+        sendLock.withLock { _isAuthorized }
+    }
+
+    public func setAuthorized(_ authorized: Bool) {
+        sendLock.withLock {
+            _isAuthorized = authorized
+            if authorized {
+                awaitingH264Keyframe = true
+            }
+        }
+    }
 
     public var onTextMessage: ((WebSocketClient, String) -> Void)?
     public var onDisconnect: ((WebSocketClient) -> Void)?
@@ -137,8 +152,9 @@ public final class WebSocketClient: @unchecked Sendable {
     private var fragmentedOpcode: WebSocketOpcode?
     private var fragmentedBuffer = Data()
 
-    init(connection: NWConnection, queue: DispatchQueue, initialLeftover: Data) {
+    init(connection: NWConnection, remoteAddress: String, queue: DispatchQueue, initialLeftover: Data) {
         self.connection = connection
+        self.remoteAddress = remoteAddress
         self.queue = queue
         if !initialLeftover.isEmpty {
             self.readBuffer.append(initialLeftover)
@@ -168,19 +184,24 @@ public final class WebSocketClient: @unchecked Sendable {
 
     public func sendH264Init(_ packet: Data) {
         sendLock.lock()
+        guard _isAuthorized, !isClosed else {
+            sendLock.unlock()
+            return
+        }
         awaitingH264Keyframe = true
         sendLock.unlock()
         sendRaw(WebSocketCodec.encodeFrame(opcode: .binary, payload: packet))
     }
 
     public func sendLosslessStillFrame(_ packet: Data) {
+        guard isAuthorized else { return }
         sendRaw(WebSocketCodec.encodeFrame(opcode: .binary, payload: packet))
     }
 
-    /// Sends a JPEG frame only if the previous JPEG frame has finished writing (zero-lag drop policy).
+    /// Sends a JPEG frame only if authorized and the previous JPEG frame has finished writing.
     public func sendJPEGFrameIfReady(_ packet: Data) {
         sendLock.lock()
-        if isClosed || inFlightJPEG {
+        if isClosed || !_isAuthorized || inFlightJPEG {
             sendLock.unlock()
             return
         }
@@ -203,7 +224,7 @@ public final class WebSocketClient: @unchecked Sendable {
     /// Returns `true` if caller should request a keyframe due to congestion.
     public func sendH264Fragment(_ packet: Data, isKeyframe: Bool) -> Bool {
         sendLock.lock()
-        if isClosed {
+        if isClosed || !_isAuthorized {
             sendLock.unlock()
             return false
         }
@@ -237,7 +258,7 @@ public final class WebSocketClient: @unchecked Sendable {
 
     public func sendAudioPCM(_ packet: Data) {
         sendLock.lock()
-        if isClosed || inFlightAudioCount >= 4 {
+        if isClosed || !_isAuthorized || inFlightAudioCount >= 4 {
             sendLock.unlock()
             return
         }
@@ -386,10 +407,28 @@ public final class LocalWebServer: @unchecked Sendable {
         return Array(clients.values)
     }
 
+    public func authorizedClients() -> [WebSocketClient] {
+        clientsLock.lock()
+        defer { clientsLock.unlock() }
+        return clients.values.filter { $0.isAuthorized }
+    }
+
+    public func client(withID id: UUID) -> WebSocketClient? {
+        clientsLock.lock()
+        defer { clientsLock.unlock() }
+        return clients[id]
+    }
+
     public var clientCount: Int {
         clientsLock.lock()
         defer { clientsLock.unlock() }
         return clients.count
+    }
+
+    public var authorizedClientCount: Int {
+        clientsLock.lock()
+        defer { clientsLock.unlock() }
+        return clients.values.reduce(0) { $0 + ($1.isAuthorized ? 1 : 0) }
     }
 
     private func handleNewConnection(_ connection: NWConnection) {
@@ -475,7 +514,8 @@ public final class LocalWebServer: @unchecked Sendable {
                 connection.cancel()
                 return
             }
-            let client = WebSocketClient(connection: connection, queue: self.queue, initialLeftover: leftover)
+            let remoteIP = Self.extractIPAddress(from: connection.endpoint)
+            let client = WebSocketClient(connection: connection, remoteAddress: remoteIP, queue: self.queue, initialLeftover: leftover)
             client.onTextMessage = { [weak self] c, text in
                 self?.onClientTextMessage?(c, text)
             }
@@ -532,6 +572,17 @@ public final class LocalWebServer: @unchecked Sendable {
         connection.send(content: full, completion: .contentProcessed { _ in
             connection.cancel()
         })
+    }
+
+    private static func extractIPAddress(from endpoint: NWEndpoint) -> String {
+        switch endpoint {
+        case .hostPort(let host, _):
+            let raw = "\(host)"
+            // Strip interface scope suffix like "%en0" from IPv6 addresses
+            return raw.split(separator: "%").first.map(String.init) ?? raw
+        default:
+            return "局域网设备"
+        }
     }
 
     private func mimeType(for ext: String) -> String {

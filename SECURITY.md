@@ -5,8 +5,8 @@
 TouchMac is designed strictly for **trusted local area networks (LAN)** (for example, your home Wi-Fi between your Mac and iPad).
 
 - **No cloud relay or telemetry**: Video, audio, and input events stay completely inside your local network.
-- **Unauthenticated LAN access by default**: Anyone on the same local network who can reach the configured port (default `8765`) can view the captured screen/window and inject mouse/keyboard events while the server is running.
-- **Do not expose port `8765` to the public Internet** (no port forwarding / public reverse proxy without adding strong authentication and TLS).
+- **Explicit Mac approval by default**: Every unrecognized device must be approved on the Mac (with a 4-digit verification code + client IP shown in a floating confirmation window) before any screen frames, audio, window lists, or input events are allowed. Users can choose **Always Allow** (stored locally in `UserDefaults`, revocable anytime), **Allow Once**, or **Deny**.
+- **Do not expose port `8765` to the public Internet** (no port forwarding / public reverse proxy without adding TLS and strong authentication).
 
 ## macOS Permissions
 

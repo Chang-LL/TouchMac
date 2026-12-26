@@ -56,12 +56,17 @@
   const connectOverlay = document.getElementById('connectOverlay');
   const startConnectBtn = document.getElementById('startConnectBtn');
   const overlayDesc = document.getElementById('overlayDesc');
+  const verifyCodeBox = document.getElementById('verifyCodeBox');
+  const verifyCodeValue = document.getElementById('verifyCodeValue');
 
   // --- App State ---
   const SIDEBAR_STORAGE_KEY = 'touchmac_sidebar_collapsed';
+  const DEVICE_ID_STORAGE_KEY = 'touchmac_device_id';
   const state = {
     ws: null,
     connected: false,
+    authorized: false,
+    deniedByHost: false,
     mode: 'jpeg',
     codec: 'avc1.64002a',
     touchMode: 'direct', // 'direct' | 'hover'
@@ -381,6 +386,33 @@
     }
   }
 
+  // --- Persistent Client Device Identity ---
+  function getOrCreateDeviceId() {
+    try {
+      let id = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+      if (id) return id;
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        id = window.crypto.randomUUID();
+      } else {
+        id = 'dev-' + Math.random().toString(36).slice(2) + '-' + Date.now().toString(36);
+      }
+      localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+      return id;
+    } catch (_) {
+      return 'dev-' + Date.now().toString(36);
+    }
+  }
+
+  function detectDeviceName() {
+    const ua = navigator.userAgent || '';
+    const isTouchMac = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+    if (/iPad/i.test(ua) || isTouchMac) return 'iPad (Safari)';
+    if (/iPhone/i.test(ua)) return 'iPhone (Safari)';
+    if (/Macintosh/i.test(ua)) return 'Mac 浏览器';
+    if (/Android/i.test(ua)) return 'Android 设备';
+    return '局域网浏览器';
+  }
+
   // --- WebSocket Connection ---
   function wsURL() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -404,16 +436,25 @@
       state.ws = null;
     }
 
+    state.authorized = false;
+    state.deniedByHost = false;
+    verifyCodeBox.classList.add('hidden');
+    startConnectBtn.disabled = true;
+    startConnectBtn.textContent = '连接中...';
     setStatus('connecting', '正在连接...');
+
     const ws = new WebSocket(wsURL());
     ws.binaryType = 'arraybuffer';
     state.ws = ws;
 
     ws.onopen = () => {
       state.connected = true;
-      setStatus('connected', '已连接 Mac');
-      connectOverlay.classList.add('hidden');
-      showToast('已连接到 Mac');
+      setStatus('connecting', '正在验证设备...');
+      sendJSON({
+        type: 'auth',
+        deviceId: getOrCreateDeviceId(),
+        deviceName: detectDeviceName(),
+      });
     };
 
     ws.onmessage = (event) => {
@@ -426,9 +467,12 @@
 
     ws.onclose = () => {
       state.connected = false;
-      setStatus('error', '连接已断开');
+      state.authorized = false;
+      setStatus('error', state.deniedByHost ? '已被 Mac 拒绝' : '连接已断开');
       fpsStat.textContent = '--';
-      if (state.userInitiated) {
+      startConnectBtn.disabled = false;
+      startConnectBtn.textContent = '重新连接';
+      if (state.userInitiated && !state.deniedByHost) {
         state.reconnectTimer = setTimeout(connect, 1800);
       }
     };
@@ -440,7 +484,37 @@
 
   function handleControlMessage(msg) {
     switch (msg.type) {
+      case 'authPending':
+        state.authorized = false;
+        setStatus('connecting', '等待 Mac 确认...');
+        connectOverlay.classList.remove('hidden');
+        overlayDesc.textContent = `请在「${msg.hostName || 'Mac'}」弹窗上确认允许此设备连接`;
+        verifyCodeValue.textContent = msg.verificationCode || '----';
+        verifyCodeBox.classList.remove('hidden');
+        startConnectBtn.disabled = true;
+        startConnectBtn.textContent = '等待 Mac 确认...';
+        break;
+
+      case 'authDenied':
+        state.authorized = false;
+        state.deniedByHost = true;
+        setStatus('error', 'Mac 已拒绝连接');
+        connectOverlay.classList.remove('hidden');
+        verifyCodeBox.classList.add('hidden');
+        overlayDesc.textContent = msg.message || 'Mac 端已拒绝此次连接请求';
+        startConnectBtn.disabled = false;
+        startConnectBtn.textContent = '再次请求连接';
+        showToast('Mac 端已拒绝连接', 3500);
+        break;
+
       case 'hello':
+        state.authorized = true;
+        setStatus('connected', msg.hostName || '已连接 Mac');
+        verifyCodeBox.classList.add('hidden');
+        connectOverlay.classList.add('hidden');
+        startConnectBtn.disabled = false;
+        startConnectBtn.textContent = '开始连接';
+        showToast('已连接到 Mac');
         hostLabel.textContent = msg.hostName || 'Mac';
         populateSources(msg.sources || [], msg.activeSourceId);
         switchSurfaceForMode(msg.mode || 'jpeg');
