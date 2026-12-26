@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TouchMac" />
+  <meta name="theme-color" content="#0b0d12" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <title>TouchMac</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Collapsible Control Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="控制面板">
+      <div class="sidebar-header">
+        <div class="brand">
+          <span class="status-dot" id="statusDot"></span>
+          <div>
+            <div class="brand-title">TouchMac</div>
+            <div class="brand-sub" id="hostLabel">未连接</div>
+          </div>
+        </div>
+        <button id="collapseSidebarBtn" class="icon-btn" title="收起侧栏 (快捷键 [)" aria-label="收起侧栏">
+          ⟨
+        </button>
+      </div>
+
+      <div class="sidebar-body">
+        <!-- Live Metrics -->
+        <section class="panel-section metrics-grid">
+          <div class="metric">
+            <span class="metric-label">帧率</span>
+            <span class="metric-value" id="fpsStat">--</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">分辨率</span>
+            <span class="metric-value" id="resStat">--</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">模式</span>
+            <span class="metric-value" id="modeStat">锐利</span>
+          </div>
+        </section>
+
+        <!-- Capture Source -->
+        <section class="panel-section">
+          <div class="section-head">
+            <label for="sourceSelect">捕获画面（桌面 / 游戏窗口）</label>
+            <button id="refreshSourcesBtn" class="mini-btn" type="button">刷新</button>
+          </div>
+          <select id="sourceSelect" class="select-input">
+            <option value="">等待连接...</option>
+          </select>
+        </section>
+
+        <!-- Video Mode -->
+        <section class="panel-section">
+          <label>传输模式</label>
+          <div class="segmented" role="group">
+            <button id="modeJpegBtn" class="seg-btn active" type="button" data-mode="jpeg">锐利直出</button>
+            <button id="modeH264Btn" class="seg-btn" type="button" data-mode="h264">H.264 流</button>
+          </div>
+          <p class="hint-text">卡牌/文字游戏推荐「锐利直出」，零缓冲延迟且小字清晰。</p>
+        </section>
+
+        <!-- Quality & Resolution -->
+        <section class="panel-section">
+          <div class="section-head">
+            <label for="qualityRange">清晰度</label>
+            <span id="qualityValue" class="value-badge">82%</span>
+          </div>
+          <input id="qualityRange" type="range" min="45" max="95" step="5" value="82" />
+
+          <div class="section-head" style="margin-top: 10px;">
+            <label for="maxWidthSelect">最大宽度</label>
+            <label for="fpsSelect">上限帧率</label>
+          </div>
+          <div class="two-col">
+            <select id="maxWidthSelect" class="select-input">
+              <option value="1280">1280px</option>
+              <option value="1600" selected>1600px (推荐)</option>
+              <option value="1920">1920px</option>
+              <option value="2240">2240px</option>
+            </select>
+            <select id="fpsSelect" class="select-input">
+              <option value="24">24 fps</option>
+              <option value="30" selected>30 fps</option>
+              <option value="45">45 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+          </div>
+        </section>
+
+        <!-- Audio & Quick Pill -->
+        <section class="panel-section">
+          <label class="toggle-row">
+            <span>同步 Mac 游戏声音</span>
+            <input id="audioToggle" type="checkbox" checked />
+          </label>
+          <label class="toggle-row">
+            <span>显示右下角快捷浮条</span>
+            <input id="quickPillToggle" type="checkbox" checked />
+          </label>
+        </section>
+
+        <!-- Touch Mode & Shortcuts -->
+        <section class="panel-section">
+          <label>触控模式</label>
+          <div class="segmented" role="group">
+            <button id="touchDirectBtn" class="seg-btn active" type="button" data-touch="direct">直点/拖拽</button>
+            <button id="touchHoverBtn" class="seg-btn" type="button" data-touch="hover">悬停查看</button>
+          </div>
+
+          <div class="quick-keys">
+            <button id="sidebarRightClickBtn" class="key-btn" type="button">右键取消</button>
+            <button id="sidebarEscBtn" class="key-btn" type="button">Esc</button>
+            <button id="sidebarSpaceBtn" class="key-btn" type="button">空格</button>
+          </div>
+        </section>
+
+        <!-- Gesture Cheat Sheet -->
+        <section class="panel-section guide-box">
+          <div class="guide-title">手势说明</div>
+          <ul>
+            <li><strong>单指轻点</strong>：鼠标左键</li>
+            <li><strong>单指按住拖</strong>：直接拖牌 / 拖拽</li>
+            <li><strong>双指轻点</strong>：鼠标右键（取消选牌）</li>
+            <li><strong>双指上下滑</strong>：鼠标滚轮（翻地图/牌堆）</li>
+            <li><strong>悬停模式</strong>：只移动指针看遗物/怪物说明</li>
+          </ul>
+        </section>
+
+        <!-- Connection Actions -->
+        <section class="panel-section">
+          <button id="reconnectBtn" class="primary-btn" type="button">重新连接</button>
+        </section>
+      </div>
+    </aside>
+
+    <!-- Main Remote Screen Area -->
+    <main id="stageArea" class="stage-area">
+      <!-- Persistent Top Bar Toggle (always accessible desktop & mobile) -->
+      <div class="top-bar">
+        <button id="toggleSidebarBtn" class="floating-toggle-btn" title="展开/收起侧栏 (快捷键 [)" aria-label="展开/收起侧栏">
+          ☰
+        </button>
+        <div id="topToast" class="top-toast hidden"></div>
+      </div>
+
+      <!-- Video Viewport -->
+      <div id="viewport" class="viewport">
+        <canvas id="jpegCanvas" class="render-surface"></canvas>
+        <video id="h264Video" class="render-surface hidden" playsinline webkit-playsinline muted autoplay></video>
+        <div id="touchLayer" class="touch-layer"></div>
+        <div id="rippleLayer" class="ripple-layer"></div>
+      </div>
+
+      <!-- Bottom-Right Thumb Quick Pill -->
+      <div id="quickPill" class="quick-pill">
+        <button id="pillHoverBtn" class="pill-btn" type="button" title="切换直点/悬停模式">直点</button>
+        <button id="pillRightClickBtn" class="pill-btn" type="button" title="在当前指针位置发右键">右键</button>
+        <button id="pillEscBtn" class="pill-btn" type="button" title="发送 Esc 键">Esc</button>
+      </div>
+
+      <!-- Initial Connect Overlay (also unlocks Safari AudioContext) -->
+      <div id="connectOverlay" class="connect-overlay">
+        <div class="connect-card">
+          <img src="/icon.svg" alt="TouchMac" class="connect-logo" />
+          <h1>TouchMac</h1>
+          <p id="overlayDesc">局域网低延迟触控远程控制 Mac<br/>点击下方按钮开始连接并启用游戏声音</p>
+          <button id="startConnectBtn" class="start-btn" type="button">开始连接</button>
+          <div class="overlay-tip">提示：在 Safari 点击「分享 → 添加到主屏幕」可获得全屏无边框体验</div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

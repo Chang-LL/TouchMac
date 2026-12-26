@@ -1,0 +1,201 @@
+import Foundation
+import CoreGraphics
+
+public enum VideoMode: String, Codable, Sendable, CaseIterable {
+    case jpeg
+    case h264
+}
+
+public struct CaptureSourceInfo: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let kind: String // "display" | "window"
+    public let title: String
+    public let appName: String
+    public let width: Int
+    public let height: Int
+    public let x: Double
+    public let y: Double
+    public let pid: Int32?
+
+    public var frame: CGRect {
+        CGRect(x: x, y: y, width: Double(width), height: Double(height))
+    }
+
+    public init(
+        id: String,
+        kind: String,
+        title: String,
+        appName: String,
+        width: Int,
+        height: Int,
+        x: Double,
+        y: Double,
+        pid: Int32? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.appName = appName
+        self.width = width
+        self.height = height
+        self.x = x
+        self.y = y
+        self.pid = pid
+    }
+}
+
+public struct StreamConfig: Codable, Equatable, Sendable {
+    public var mode: VideoMode
+    public var quality: Int // 40...95
+    public var fps: Int // 15...60
+    public var maxWidth: Int // 1024...2560
+    public var audioEnabled: Bool
+    public var sourceId: String?
+
+    public init(
+        mode: VideoMode = .jpeg,
+        quality: Int = 82,
+        fps: Int = 30,
+        maxWidth: Int = 1600,
+        audioEnabled: Bool = true,
+        sourceId: String? = nil
+    ) {
+        self.mode = mode
+        self.quality = quality
+        self.fps = fps
+        self.maxWidth = maxWidth
+        self.audioEnabled = audioEnabled
+        self.sourceId = sourceId
+    }
+
+    public mutating func clamp() {
+        quality = min(max(quality, 40), 95)
+        fps = min(max(fps, 15), 60)
+        maxWidth = min(max(maxWidth, 960), 2560)
+    }
+}
+
+public struct PermissionStatus: Codable, Equatable, Sendable {
+    public let screenRecording: Bool
+    public let accessibility: Bool
+
+    public init(screenRecording: Bool, accessibility: Bool) {
+        self.screenRecording = screenRecording
+        self.accessibility = accessibility
+    }
+}
+
+// MARK: - Client -> Server JSON messages
+
+public struct ClientControlMessage: Decodable, Sendable {
+    public let type: String
+    public let action: String?
+    public let x: Double?
+    public let y: Double?
+    public let dx: Double?
+    public let dy: Double?
+    public let keyCode: UInt16?
+    public let mode: VideoMode?
+    public let quality: Int?
+    public let fps: Int?
+    public let maxWidth: Int?
+    public let audioEnabled: Bool?
+    public let sourceId: String?
+}
+
+// MARK: - Server -> Client JSON messages
+
+public struct HelloMessage: Encodable, Sendable {
+    public let type = "hello"
+    public let hostName: String
+    public let sources: [CaptureSourceInfo]
+    public let activeSourceId: String?
+    public let mode: VideoMode
+    public let quality: Int
+    public let fps: Int
+    public let maxWidth: Int
+    public let audioEnabled: Bool
+    public let codec: String?
+    public let sourceWidth: Int
+    public let sourceHeight: Int
+    public let permissions: PermissionStatus
+}
+
+public struct SourcesMessage: Encodable, Sendable {
+    public let type = "sources"
+    public let sources: [CaptureSourceInfo]
+    public let activeSourceId: String?
+}
+
+public struct StreamInfoMessage: Encodable, Sendable {
+    public let type = "streamInfo"
+    public let mode: VideoMode
+    public let codec: String?
+    public let sourceWidth: Int
+    public let sourceHeight: Int
+    public let activeSourceId: String?
+    public let audioEnabled: Bool
+}
+
+public struct ErrorMessage: Encodable, Sendable {
+    public let type = "error"
+    public let message: String
+}
+
+// MARK: - Binary Packet Framing (Protocol v1)
+
+public enum BinaryPacketType: UInt8 {
+    case jpegFrame = 0x01
+    case h264Init = 0x02
+    case h264Fragment = 0x03
+    case audioPCM = 0x04
+}
+
+public enum PacketBuilder {
+    public static func makeJPEGFrame(width: UInt16, height: UInt16, seq: UInt32, jpegData: Data) -> Data {
+        var packet = Data(capacity: 9 + jpegData.count)
+        packet.append(BinaryPacketType.jpegFrame.rawValue)
+        appendUInt16BE(&packet, width)
+        appendUInt16BE(&packet, height)
+        appendUInt32BE(&packet, seq)
+        packet.append(jpegData)
+        return packet
+    }
+
+    public static func makeH264Init(width: UInt16, height: UInt16, initSegment: Data) -> Data {
+        var packet = Data(capacity: 5 + initSegment.count)
+        packet.append(BinaryPacketType.h264Init.rawValue)
+        appendUInt16BE(&packet, width)
+        appendUInt16BE(&packet, height)
+        packet.append(initSegment)
+        return packet
+    }
+
+    public static func makeH264Fragment(isKeyframe: Bool, seq: UInt32, fragmentData: Data) -> Data {
+        var packet = Data(capacity: 6 + fragmentData.count)
+        packet.append(BinaryPacketType.h264Fragment.rawValue)
+        packet.append(isKeyframe ? 0x01 : 0x00)
+        appendUInt32BE(&packet, seq)
+        packet.append(fragmentData)
+        return packet
+    }
+
+    public static func makeAudioPCM(sampleRate: UInt32, channels: UInt8, pcmData: Data) -> Data {
+        var packet = Data(capacity: 6 + pcmData.count)
+        packet.append(BinaryPacketType.audioPCM.rawValue)
+        appendUInt32BE(&packet, sampleRate)
+        packet.append(channels)
+        packet.append(pcmData)
+        return packet
+    }
+
+    private static func appendUInt16BE(_ data: inout Data, _ value: UInt16) {
+        var be = value.bigEndian
+        withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
+    }
+
+    private static func appendUInt32BE(_ data: inout Data, _ value: UInt32) {
+        var be = value.bigEndian
+        withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
+    }
+}

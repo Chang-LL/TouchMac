@@ -1,0 +1,18 @@
+{
+  "name": "TouchMac",
+  "short_name": "TouchMac",
+  "description": "局域网低延迟 iPad 触控远程控制 Mac",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,204 @@
+import SwiftUI
+import AppKit
+import TouchMacCore
+
+@main
+struct TouchMacApp: App {
+    @StateObject private var server: TouchMacServer
+
+    init() {
+        // Keep app running cleanly as a menu-bar accessory without cluttering the Dock
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let srv = TouchMacServer(port: 8765)
+        _server = StateObject(wrappedValue: srv)
+        DispatchQueue.main.async {
+            srv.start()
+            print("[TouchMac] Ready at \(srv.lanURL)")
+            print("[TouchMac] Serving PWA from \(srv.pwaDirectory.path)")
+        }
+    }
+
+    var body: some Scene {
+        MenuBarExtra {
+            MenuBarContentView(server: server)
+                .onAppear {
+                    if !server.isRunning {
+                        server.start()
+                    } else {
+                        server.refreshPermissions()
+                        Task { await server.refreshSources() }
+                    }
+                }
+        } label: {
+            Label {
+                Text("TouchMac")
+            } icon: {
+                Image(systemName: server.connectedClientCount > 0 ? "ipad.landscape.badge.play" : "ipad.landscape")
+            }
+        }
+        .menuBarExtraStyle(.window)
+    }
+}
+
+struct MenuBarContentView: View {
+    @ObservedObject var server: TouchMacServer
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Header
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("TouchMac")
+                        .font(.headline)
+                    Text(server.statusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer()
+                Circle()
+                    .fill(server.connectedClientCount > 0 ? Color.green : (server.isRunning ? Color.orange : Color.gray))
+                    .frame(width: 10, height: 10)
+            }
+
+            Divider()
+
+            // Permissions checklist
+            if !server.permissions.screenRecording || !server.permissions.accessibility {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("需要系统权限")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.orange)
+
+                    permissionRow(title: "屏幕录制（抓屏 + 游戏声音）", granted: server.permissions.screenRecording)
+                    permissionRow(title: "辅助功能（触控模拟鼠标点击）", granted: server.permissions.accessibility)
+
+                    HStack {
+                        Button("请求授权") {
+                            server.requestPermissions()
+                        }
+                        Button("刷新状态") {
+                            server.refreshPermissions()
+                            Task { await server.refreshSources() }
+                        }
+                    }
+                    .controlSize(.small)
+                }
+                .padding(8)
+                .background(Color.orange.opacity(0.1))
+                .cornerRadius(8)
+            }
+
+            // LAN URL + QR code
+            if server.isRunning {
+                HStack(spacing: 12) {
+                    QRCodeView(text: server.lanURL)
+                        .frame(width: 120, height: 120)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("iPad 扫码或 Safari 打开")
+                            .font(.caption.bold())
+                        Text(server.lanURL)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+
+                        Button(copied ? "已复制地址" : "复制地址") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(server.lanURL, forType: .string)
+                            copied = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                        }
+                        .controlSize(.small)
+
+                        Text("在 Safari 点击分享 →「添加到主屏幕」可全屏游玩")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            Divider()
+
+            // Source selector
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("捕获画面")
+                        .font(.caption.bold())
+                    Spacer()
+                    Button("刷新窗口") {
+                        Task { await server.refreshSources() }
+                    }
+                    .controlSize(.mini)
+                }
+
+                Picker("捕获源", selection: Binding(
+                    get: { server.config.sourceId ?? server.sources.first?.id ?? "" },
+                    set: { server.selectSource($0) }
+                )) {
+                    ForEach(server.sources) { src in
+                        Text("\(src.kind == "display" ? "🖥️" : "🪟") \(src.title)")
+                            .tag(src.id)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+            }
+
+            // Mode & Audio quick controls
+            HStack {
+                Picker("模式", selection: Binding(
+                    get: { server.config.mode },
+                    set: { mode in
+                        var c = server.config
+                        c.mode = mode
+                        server.applyConfig(c)
+                    }
+                )) {
+                    Text("锐利直出").tag(VideoMode.jpeg)
+                    Text("H.264 流").tag(VideoMode.h264)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                Toggle("声音", isOn: Binding(
+                    get: { server.config.audioEnabled },
+                    set: { enabled in
+                        var c = server.config
+                        c.audioEnabled = enabled
+                        server.applyConfig(c)
+                    }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+
+            Divider()
+
+            // Footer actions
+            HStack {
+                Button(server.isRunning ? "停止服务" : "启动服务") {
+                    if server.isRunning { server.stop() } else { server.start() }
+                }
+                Spacer()
+                Button("退出") {
+                    server.stop()
+                    NSApplication.shared.terminate(nil)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 340)
+    }
+
+    private func permissionRow(title: String, granted: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(granted ? .green : .orange)
+                .font(.caption)
+            Text(title)
+                .font(.caption)
+        }
+    }
+}

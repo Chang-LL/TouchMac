@@ -1,0 +1,18 @@
+# macOS / Xcode / Swift
+.DS_Store
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+*.xcresult
+
+# IDE / Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local configs / logs
+*.log
+.env
