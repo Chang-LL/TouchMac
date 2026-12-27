@@ -109,8 +109,11 @@ public final class TouchMacServer: ObservableObject {
     }
 
     public func refreshPermissions() {
+        // CGPreflightScreenCaptureAccess() can return a stale false until process restart even after
+        // ScreenCaptureKit succeeds; treat active capture or non-empty shareable sources as verified.
+        let screenGranted = ScreenCaptureEngine.hasScreenRecordingPermission() || isCapturing || !sources.isEmpty
         permissions = PermissionStatus(
-            screenRecording: ScreenCaptureEngine.hasScreenRecordingPermission(),
+            screenRecording: screenGranted,
             accessibility: InputInjector.hasAccessibilityPermission()
         )
     }
@@ -278,15 +281,19 @@ public final class TouchMacServer: ObservableObject {
     }
 
     public func refreshSources() async {
-        refreshPermissions()
         do {
             let list = try await captureEngine.listSources()
             sources = list
             if config.sourceId == nil, let first = list.first {
                 config.sourceId = first.id
             }
+            refreshPermissions()
+            if connectedClientCount == 0 && pendingRequests.isEmpty && isRunning {
+                statusMessage = "等待 iPad 连接（\(lanURL)）"
+            }
             broadcastJSON(SourcesMessage(sources: list, activeSourceId: activeSource?.id ?? config.sourceId))
         } catch {
+            refreshPermissions()
             statusMessage = "无法枚举窗口：请先授予「屏幕录制」权限"
         }
     }

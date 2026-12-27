@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 import TouchMacCore
 
 @main
@@ -69,9 +70,14 @@ struct TouchMacApp: App {
 struct MenuBarContentView: View {
     @ObservedObject var server: TouchMacServer
     @State private var copied = false
+    private let permissionPollTimer = Timer.publish(every: 2.0, on: .main, in: .common).autoconnect()
+
+    private var hasMissingPermission: Bool {
+        !server.permissions.screenRecording || !server.permissions.accessibility
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             // Header
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -344,6 +350,19 @@ struct MenuBarContentView: View {
         }
         .padding(14)
         .frame(width: 340)
+        .fixedSize(horizontal: false, vertical: true)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            // SwiftUI MenuBarExtra(.window) reuses its window without re-firing onAppear;
+            // refresh permissions & sources every time the user clicks the status bar icon.
+            server.refreshPermissions()
+            if hasMissingPermission || server.sources.isEmpty {
+                Task { await server.refreshSources() }
+            }
+        }
+        .onReceive(permissionPollTimer) { _ in
+            guard hasMissingPermission else { return }
+            server.refreshPermissions()
+        }
     }
 
     private func permissionRow(
