@@ -21,7 +21,7 @@ public final class DisplayControlService: @unchecked Sendable {
     private var lastObservedBrightness: [CGDirectDisplayID: Float] = [:]
     private var manualBrightenedAt: [CGDirectDisplayID: Date] = [:]
     private var redimMonitorTimer: DispatchSourceTimer?
-    private var autoRedimDelaySeconds: Int = 15
+    private var autoRedimDelaySeconds: Int = 60
     private var isDimmingSessionActive = false
     private let monitorQueue = DispatchQueue(label: "com.touchmac.display.monitor", qos: .utility)
 
@@ -48,7 +48,7 @@ public final class DisplayControlService: @unchecked Sendable {
     /// without triggering macOS Lock Screen.
     /// If `autoRedimDelaySeconds > 0`, also monitors for manual F2 brighten actions and automatically
     /// re-dims the screen after that many seconds.
-    public func dimDisplaysIfNeeded(autoRedimDelaySeconds: Int = 15) {
+    public func dimDisplaysIfNeeded(autoRedimDelaySeconds: Int = 60) {
         lock.withLock {
             self.autoRedimDelaySeconds = max(0, autoRedimDelaySeconds)
             self.isDimmingSessionActive = true

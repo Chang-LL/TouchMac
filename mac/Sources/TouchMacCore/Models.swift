@@ -67,7 +67,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
         muteMacWhileConnected: Bool = true,
         allowClamshellWhileConnected: Bool = false,
         dimMacScreenWhileConnected: Bool = false,
-        autoRedimDelaySeconds: Int = 15,
+        autoRedimDelaySeconds: Int = 60,
         lockMacOnDisconnect: Bool = false,
         losslessStill: Bool = true,
         sourceId: String? = nil
