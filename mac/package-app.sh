@@ -9,6 +9,7 @@ APP_BUNDLE="$DIST_DIR/TouchMac.app"
 VERSION="0.1.0"
 MAKE_ARCHIVE=false
 LAUNCH_APP=false
+INSTALL_APP=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -22,6 +23,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --open)
       LAUNCH_APP=true
+      shift
+      ;;
+    --install)
+      INSTALL_APP=true
       shift
       ;;
     *)
@@ -134,8 +139,32 @@ if [[ "$MAKE_ARCHIVE" == "true" ]]; then
   ls -lh "$ZIP_PATH" "$DMG_PATH" "$DIST_DIR/SHA256SUMS.txt"
 fi
 
+INSTALLED_BUNDLE="/Applications/TouchMac.app"
+SHOULD_INSTALL="$INSTALL_APP"
+if [[ "$LAUNCH_APP" == "true" && -d "$INSTALLED_BUNDLE" ]]; then
+  SHOULD_INSTALL=true
+fi
+
+TARGET_TO_OPEN="$APP_BUNDLE"
+if [[ "$SHOULD_INSTALL" == "true" || "$LAUNCH_APP" == "true" ]]; then
+  # Gracefully quit any running TouchMac instance before replacing or relaunching
+  if pgrep -x TouchMacApp >/dev/null 2>&1; then
+    echo "[TouchMac] Stopping running TouchMac instance..."
+    osascript -e 'tell application "TouchMac" to quit' >/dev/null 2>&1 || true
+    sleep 0.5
+    pkill -x TouchMacApp >/dev/null 2>&1 || true
+  fi
+fi
+
+if [[ "$SHOULD_INSTALL" == "true" ]]; then
+  echo "[TouchMac] Installing to $INSTALLED_BUNDLE ..."
+  rm -rf "$INSTALLED_BUNDLE"
+  ditto "$APP_BUNDLE" "$INSTALLED_BUNDLE"
+  TARGET_TO_OPEN="$INSTALLED_BUNDLE"
+fi
+
 if [[ "$LAUNCH_APP" == "true" ]]; then
-  echo "[TouchMac] Launching TouchMac.app..."
-  open "$APP_BUNDLE"
+  echo "[TouchMac] Launching $TARGET_TO_OPEN ..."
+  open "$TARGET_TO_OPEN"
   echo "[TouchMac] Done! Look for the TouchMac icon in your top menu bar."
 fi
