@@ -248,6 +248,33 @@ struct MenuBarContentView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            if server.config.dimMacScreenWhileConnected {
+                HStack {
+                    Text("手动调亮(F2)后自动再黑")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("自动再黑", selection: Binding(
+                        get: { server.config.autoRedimDelaySeconds },
+                        set: { sec in
+                            var c = server.config
+                            c.autoRedimDelaySeconds = sec
+                            server.applyConfig(c)
+                        }
+                    )) {
+                        Text("15 秒").tag(15)
+                        Text("30 秒").tag(30)
+                        Text("60 秒").tag(60)
+                        Text("不再自动黑").tag(0)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .frame(width: 110)
+                }
+                .padding(.leading, 8)
+            }
+
             Toggle("iPad 断开后自动锁屏 Mac", isOn: Binding(
                 get: { server.config.lockMacOnDisconnect },
                 set: { enabled in

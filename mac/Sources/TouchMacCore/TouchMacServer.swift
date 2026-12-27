@@ -29,6 +29,7 @@ public final class TouchMacServer: ObservableObject {
     private static let trustedDevicesKey = "TouchMac.trustedDevices"
     private static let allowClamshellKey = "TouchMac.allowClamshellWhileConnected"
     private static let dimMacScreenKey = "TouchMac.dimMacScreenWhileConnected"
+    private static let autoRedimDelayKey = "TouchMac.autoRedimDelaySeconds"
     private static let lockMacOnDisconnectKey = "TouchMac.lockMacOnDisconnect"
 
     private let captureEngine = ScreenCaptureEngine()
@@ -58,6 +59,9 @@ public final class TouchMacServer: ObservableObject {
         }
         if UserDefaults.standard.object(forKey: Self.dimMacScreenKey) != nil {
             self.config.dimMacScreenWhileConnected = UserDefaults.standard.bool(forKey: Self.dimMacScreenKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.autoRedimDelayKey) != nil {
+            self.config.autoRedimDelaySeconds = UserDefaults.standard.integer(forKey: Self.autoRedimDelayKey)
         }
         if UserDefaults.standard.object(forKey: Self.lockMacOnDisconnectKey) != nil {
             self.config.lockMacOnDisconnect = UserDefaults.standard.bool(forKey: Self.lockMacOnDisconnectKey)
@@ -306,6 +310,7 @@ public final class TouchMacServer: ObservableObject {
         config = clamped
         UserDefaults.standard.set(config.allowClamshellWhileConnected, forKey: Self.allowClamshellKey)
         UserDefaults.standard.set(config.dimMacScreenWhileConnected, forKey: Self.dimMacScreenKey)
+        UserDefaults.standard.set(config.autoRedimDelaySeconds, forKey: Self.autoRedimDelayKey)
         UserDefaults.standard.set(config.lockMacOnDisconnect, forKey: Self.lockMacOnDisconnectKey)
         videoEncoder.updateConfig(
             mode: config.mode,
@@ -486,6 +491,7 @@ public final class TouchMacServer: ObservableObject {
                 muteMacWhileConnected: config.muteMacWhileConnected,
                 allowClamshellWhileConnected: config.allowClamshellWhileConnected,
                 dimMacScreenWhileConnected: config.dimMacScreenWhileConnected,
+                autoRedimDelaySeconds: config.autoRedimDelaySeconds,
                 lockMacOnDisconnect: config.lockMacOnDisconnect,
                 losslessStill: config.losslessStill,
                 codec: h264Init?.codec,
@@ -610,6 +616,7 @@ public final class TouchMacServer: ObservableObject {
                 if let muteMac = msg.muteMacWhileConnected { updated.muteMacWhileConnected = muteMac }
                 if let clamshell = msg.allowClamshellWhileConnected { updated.allowClamshellWhileConnected = clamshell }
                 if let dimScreen = msg.dimMacScreenWhileConnected { updated.dimMacScreenWhileConnected = dimScreen }
+                if let redimDelay = msg.autoRedimDelaySeconds { updated.autoRedimDelaySeconds = redimDelay }
                 if let lockMac = msg.lockMacOnDisconnect { updated.lockMacOnDisconnect = lockMac }
                 if let ls = msg.losslessStill { updated.losslessStill = ls }
                 if let sid = msg.sourceId { updated.sourceId = sid }
@@ -671,7 +678,7 @@ public final class TouchMacServer: ObservableObject {
 
     private func syncDisplayState() {
         if connectedClientCount > 0 && config.dimMacScreenWhileConnected && pendingRequests.isEmpty {
-            displayController.dimDisplaysIfNeeded()
+            displayController.dimDisplaysIfNeeded(autoRedimDelaySeconds: config.autoRedimDelaySeconds)
         } else {
             displayController.restoreBrightnessIfNeeded()
         }

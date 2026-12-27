@@ -119,6 +119,15 @@
             <span>连接时自动调黑 Mac 屏幕（断开恢复）</span>
             <input id="dimMacScreenToggle" type="checkbox" />
           </label>
+          <div id="autoRedimRow" class="section-head hidden" style="padding: 2px 4px;">
+            <label for="autoRedimSelect">按 F2 调亮后自动再黑</label>
+            <select id="autoRedimSelect" class="select-input" style="width: 112px; padding: 5px 8px;">
+              <option value="15" selected>15 秒</option>
+              <option value="30">30 秒</option>
+              <option value="60">60 秒</option>
+              <option value="0">不再自动黑</option>
+            </select>
+          </div>
           <label class="toggle-row">
             <span>断开连接后自动锁屏 Mac</span>
             <input id="lockMacToggle" type="checkbox" />

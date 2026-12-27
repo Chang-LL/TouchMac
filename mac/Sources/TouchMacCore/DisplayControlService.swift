@@ -18,6 +18,12 @@ public final class DisplayControlService: @unchecked Sendable {
     private var lockScreenImpl: LockScreenFunc?
 
     private var savedBrightness: [CGDirectDisplayID: Float] = [:]
+    private var lastObservedBrightness: [CGDirectDisplayID: Float] = [:]
+    private var manualBrightenedAt: [CGDirectDisplayID: Date] = [:]
+    private var redimMonitorTimer: DispatchSourceTimer?
+    private var autoRedimDelaySeconds: Int = 15
+    private var isDimmingSessionActive = false
+    private let monitorQueue = DispatchQueue(label: "com.touchmac.display.monitor", qos: .utility)
 
     public init() {
         loadDisplayServices()
@@ -40,21 +46,34 @@ public final class DisplayControlService: @unchecked Sendable {
 
     /// Saves current brightness of built-in/Apple displays and sets backlight brightness to 0.0 (black screen)
     /// without triggering macOS Lock Screen.
-    public func dimDisplaysIfNeeded() {
+    /// If `autoRedimDelaySeconds > 0`, also monitors for manual F2 brighten actions and automatically
+    /// re-dims the screen after that many seconds.
+    public func dimDisplaysIfNeeded(autoRedimDelaySeconds: Int = 15) {
         lock.withLock {
-            guard savedBrightness.isEmpty else { return }
-            guard let getFn = getBrightnessImpl, let setFn = setBrightnessImpl else { return }
+            self.autoRedimDelaySeconds = max(0, autoRedimDelaySeconds)
+            self.isDimmingSessionActive = true
 
-            for displayID in controllableDisplayIDs() {
-                var current: Float = 0
-                if getFn(displayID, &current) == 0 {
-                    // Only save & dim displays that are currently lit
-                    if current > 0.01 {
-                        if setFn(displayID, 0.0) == 0 {
-                            savedBrightness[displayID] = current
+            if savedBrightness.isEmpty, let getFn = getBrightnessImpl, let setFn = setBrightnessImpl {
+                for displayID in controllableDisplayIDs() {
+                    var current: Float = 0
+                    if getFn(displayID, &current) == 0 {
+                        if current > 0.01 {
+                            if setFn(displayID, 0.0) == 0 {
+                                savedBrightness[displayID] = current
+                                lastObservedBrightness[displayID] = 0.0
+                            }
+                        } else {
+                            // Even if already at 0, remember a safe fallback brightness (0.5) if user restores later
+                            lastObservedBrightness[displayID] = current
                         }
                     }
                 }
+            }
+
+            if self.autoRedimDelaySeconds > 0 {
+                startMonitorLocked()
+            } else {
+                stopMonitorLocked()
             }
         }
     }
@@ -62,6 +81,11 @@ public final class DisplayControlService: @unchecked Sendable {
     /// Restores every display previously dimmed by TouchMac back to its original brightness.
     public func restoreBrightnessIfNeeded() {
         lock.withLock {
+            isDimmingSessionActive = false
+            stopMonitorLocked()
+            manualBrightenedAt.removeAll()
+            lastObservedBrightness.removeAll()
+
             guard !savedBrightness.isEmpty, let setFn = setBrightnessImpl else {
                 savedBrightness.removeAll()
                 return
@@ -71,6 +95,59 @@ public final class DisplayControlService: @unchecked Sendable {
                 _ = setFn(displayID, target)
             }
             savedBrightness.removeAll()
+        }
+    }
+
+    private func startMonitorLocked() {
+        guard redimMonitorTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: monitorQueue)
+        timer.schedule(deadline: .now() + 2.0, repeating: 2.0, leeway: .milliseconds(300))
+        timer.setEventHandler { [weak self] in
+            self?.checkForManualBrightenAndRedim()
+        }
+        redimMonitorTimer = timer
+        timer.resume()
+    }
+
+    private func stopMonitorLocked() {
+        redimMonitorTimer?.cancel()
+        redimMonitorTimer = nil
+    }
+
+    private func checkForManualBrightenAndRedim() {
+        lock.withLock {
+            guard isDimmingSessionActive, autoRedimDelaySeconds > 0 else { return }
+            guard let getFn = getBrightnessImpl, let setFn = setBrightnessImpl else { return }
+
+            let now = Date()
+            let displayIDs = savedBrightness.isEmpty ? controllableDisplayIDs() : Array(savedBrightness.keys)
+
+            for displayID in displayIDs {
+                var current: Float = 0
+                guard getFn(displayID, &current) == 0 else { continue }
+
+                let prev = lastObservedBrightness[displayID] ?? 0.0
+                lastObservedBrightness[displayID] = current
+
+                if current > 0.02 {
+                    // User manually pressed F2 (or adjusted brightness): start/reset the countdown
+                    if manualBrightenedAt[displayID] == nil || abs(current - prev) > 0.02 {
+                        manualBrightenedAt[displayID] = now
+                        if savedBrightness[displayID] == nil {
+                            savedBrightness[displayID] = current
+                        }
+                    } else if let since = manualBrightenedAt[displayID],
+                              now.timeIntervalSince(since) >= Double(autoRedimDelaySeconds) {
+                        // Countdown elapsed with no further brightness adjustments -> smoothly re-dim back to 0
+                        if setFn(displayID, 0.0) == 0 {
+                            lastObservedBrightness[displayID] = 0.0
+                            manualBrightenedAt.removeValue(forKey: displayID)
+                        }
+                    }
+                } else {
+                    manualBrightenedAt.removeValue(forKey: displayID)
+                }
+            }
         }
     }
 

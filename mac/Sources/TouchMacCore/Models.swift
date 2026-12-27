@@ -53,6 +53,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
     public var muteMacWhileConnected: Bool
     public var allowClamshellWhileConnected: Bool
     public var dimMacScreenWhileConnected: Bool
+    public var autoRedimDelaySeconds: Int // 0 = off, 15/30/60 = re-dim after manual F2 brighten
     public var lockMacOnDisconnect: Bool
     public var losslessStill: Bool
     public var sourceId: String?
@@ -66,6 +67,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
         muteMacWhileConnected: Bool = true,
         allowClamshellWhileConnected: Bool = false,
         dimMacScreenWhileConnected: Bool = false,
+        autoRedimDelaySeconds: Int = 15,
         lockMacOnDisconnect: Bool = false,
         losslessStill: Bool = true,
         sourceId: String? = nil
@@ -78,6 +80,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
         self.muteMacWhileConnected = muteMacWhileConnected
         self.allowClamshellWhileConnected = allowClamshellWhileConnected
         self.dimMacScreenWhileConnected = dimMacScreenWhileConnected
+        self.autoRedimDelaySeconds = autoRedimDelaySeconds
         self.lockMacOnDisconnect = lockMacOnDisconnect
         self.losslessStill = losslessStill
         self.sourceId = sourceId
@@ -87,6 +90,7 @@ public struct StreamConfig: Codable, Equatable, Sendable {
         quality = min(max(quality, 45), 98)
         fps = min(max(fps, 15), 60)
         maxWidth = min(max(maxWidth, 960), 3840)
+        autoRedimDelaySeconds = min(max(autoRedimDelaySeconds, 0), 300)
     }
 }
 
@@ -161,6 +165,7 @@ public struct ClientControlMessage: Decodable, Sendable {
     public let muteMacWhileConnected: Bool?
     public let allowClamshellWhileConnected: Bool?
     public let dimMacScreenWhileConnected: Bool?
+    public let autoRedimDelaySeconds: Int?
     public let lockMacOnDisconnect: Bool?
     public let losslessStill: Bool?
     public let sourceId: String?
@@ -181,6 +186,7 @@ public struct HelloMessage: Encodable, Sendable {
     public let muteMacWhileConnected: Bool
     public let allowClamshellWhileConnected: Bool
     public let dimMacScreenWhileConnected: Bool
+    public let autoRedimDelaySeconds: Int
     public let lockMacOnDisconnect: Bool
     public let losslessStill: Bool
     public let codec: String?

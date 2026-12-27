@@ -26,6 +26,8 @@
   const muteMacToggle = document.getElementById('muteMacToggle');
   const clamshellToggle = document.getElementById('clamshellToggle');
   const dimMacScreenToggle = document.getElementById('dimMacScreenToggle');
+  const autoRedimRow = document.getElementById('autoRedimRow');
+  const autoRedimSelect = document.getElementById('autoRedimSelect');
   const lockMacToggle = document.getElementById('lockMacToggle');
   const avoidStatusBarToggle = document.getElementById('avoidStatusBarToggle');
   const quickPillToggle = document.getElementById('quickPillToggle');
@@ -569,6 +571,10 @@
         }
         if (dimMacScreenToggle) {
           dimMacScreenToggle.checked = msg.dimMacScreenWhileConnected === true;
+          if (autoRedimRow) autoRedimRow.classList.toggle('hidden', !dimMacScreenToggle.checked);
+        }
+        if (autoRedimSelect && typeof msg.autoRedimDelaySeconds === 'number') {
+          autoRedimSelect.value = String(msg.autoRedimDelaySeconds);
         }
         if (lockMacToggle) {
           lockMacToggle.checked = msg.lockMacOnDisconnect === true;
@@ -1063,8 +1069,17 @@
 
   if (dimMacScreenToggle) {
     dimMacScreenToggle.addEventListener('change', () => {
+      if (autoRedimRow) autoRedimRow.classList.toggle('hidden', !dimMacScreenToggle.checked);
       sendConfig({ dimMacScreenWhileConnected: dimMacScreenToggle.checked });
       showToast(dimMacScreenToggle.checked ? '已开启：连接时自动调黑 Mac 屏幕' : '已关闭并恢复 Mac 屏幕亮度', 1800);
+    });
+  }
+
+  if (autoRedimSelect) {
+    autoRedimSelect.addEventListener('change', () => {
+      const sec = Number(autoRedimSelect.value);
+      sendConfig({ autoRedimDelaySeconds: sec });
+      showToast(sec > 0 ? `手动调亮后 ${sec} 秒自动再黑` : '已关闭自动再黑', 1600);
     });
   }
 
