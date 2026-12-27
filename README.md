@@ -71,6 +71,8 @@ cd TouchMac
 
 该脚本会自动打包并启动标准的 `dist/TouchMac.app`（带应用图标、`Info.plist` 和 Bundle ID，macOS 系统权限弹窗与「屏幕录制 / 辅助功能」列表识别最稳定）。
 
+> **免反复重新授权技巧**：在本机「钥匙串访问 → 证书助理 → 创建证书」建一张名为 `TouchMac Local Signing` 的自签名「代码签名」根证书并设为「始终信任」，`package-app.sh` / `run-app.sh` 会自动使用它签名，之后重新编译不再丢失系统权限（也可通过 `TOUCHMAC_CODESIGN_IDENTITY` 指定其他证书）。
+
 > 也可以用于开发调试：`cd mac && swift run TouchMacApp`（注意通过终端运行时，部分系统权限可能归属到你的终端应用）。
 
 ### 2. 授予系统权限（首次运行）

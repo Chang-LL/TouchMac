@@ -85,8 +85,26 @@ cat > "$APP_BUNDLE/Contents/Info.plist" << EOF
 </plist>
 EOF
 
-echo "[TouchMac] Ad-hoc signing app bundle..."
-codesign --force --deep --sign - "$APP_BUNDLE"
+SIGN_IDENTITY="${TOUCHMAC_CODESIGN_IDENTITY:-}"
+if [[ -z "$SIGN_IDENTITY" ]]; then
+  if security find-identity -p codesigning 2>/dev/null | grep -q '"TouchMac Local Signing"'; then
+    SIGN_IDENTITY="TouchMac Local Signing"
+  else
+    APPLE_DEV="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n 1 || true)"
+    if [[ -n "$APPLE_DEV" ]]; then
+      SIGN_IDENTITY="$APPLE_DEV"
+    else
+      SIGN_IDENTITY="-"
+    fi
+  fi
+fi
+
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+  echo "[TouchMac] Ad-hoc signing app bundle (permissions may reset on rebuild)..."
+else
+  echo "[TouchMac] Signing app bundle with persistent identity: $SIGN_IDENTITY"
+fi
+codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 
 if [[ "$MAKE_ARCHIVE" == "true" ]]; then
   ZIP_NAME="TouchMac-v${VERSION}-macos-${ARCH}.zip"
