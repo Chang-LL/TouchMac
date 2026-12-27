@@ -25,6 +25,8 @@
   const audioToggle = document.getElementById('audioToggle');
   const muteMacToggle = document.getElementById('muteMacToggle');
   const clamshellToggle = document.getElementById('clamshellToggle');
+  const dimMacScreenToggle = document.getElementById('dimMacScreenToggle');
+  const lockMacToggle = document.getElementById('lockMacToggle');
   const avoidStatusBarToggle = document.getElementById('avoidStatusBarToggle');
   const quickPillToggle = document.getElementById('quickPillToggle');
   const physicalKbToggle = document.getElementById('physicalKbToggle');
@@ -37,6 +39,7 @@
   const sidebarRightClickBtn = document.getElementById('sidebarRightClickBtn');
   const sidebarEscBtn = document.getElementById('sidebarEscBtn');
   const reconnectBtn = document.getElementById('reconnectBtn');
+  const disconnectBtn = document.getElementById('disconnectBtn');
 
   const viewport = document.getElementById('viewport');
   const jpegCanvas = document.getElementById('jpegCanvas');
@@ -564,6 +567,12 @@
         if (clamshellToggle) {
           clamshellToggle.checked = msg.allowClamshellWhileConnected === true;
         }
+        if (dimMacScreenToggle) {
+          dimMacScreenToggle.checked = msg.dimMacScreenWhileConnected === true;
+        }
+        if (lockMacToggle) {
+          lockMacToggle.checked = msg.lockMacOnDisconnect === true;
+        }
         if (msg.codec) state.codec = msg.codec;
         if (msg.sourceWidth && msg.sourceHeight) {
           state.frameWidth = msg.sourceWidth;
@@ -965,6 +974,27 @@
     connect();
   });
 
+  if (disconnectBtn) {
+    disconnectBtn.addEventListener('click', () => {
+      state.userInitiated = false;
+      clearTimeout(state.reconnectTimer);
+      sendJSON({ type: 'disconnect' });
+      if (state.ws) {
+        setTimeout(() => {
+          try { state.ws && state.ws.close(); } catch (_) {}
+        }, 80);
+      }
+      connectOverlay.classList.remove('hidden');
+      verifyCodeBox.classList.add('hidden');
+      overlayDesc.textContent = lockMacToggle && lockMacToggle.checked
+        ? '已结束连接（Mac 已恢复亮度并自动锁屏）'
+        : '已结束连接';
+      startConnectBtn.disabled = false;
+      startConnectBtn.textContent = '重新连接';
+      setSidebarCollapsed(true);
+    });
+  }
+
   refreshSourcesBtn.addEventListener('click', () => {
     sendJSON({ type: 'refreshSources' });
     showToast('已刷新窗口列表', 1200);
@@ -1028,6 +1058,20 @@
     clamshellToggle.addEventListener('change', () => {
       sendConfig({ allowClamshellWhileConnected: clamshellToggle.checked });
       showToast(clamshellToggle.checked ? '已开启：连接时允许合盖继续玩（需插电）' : '已关闭合盖防休眠', 1800);
+    });
+  }
+
+  if (dimMacScreenToggle) {
+    dimMacScreenToggle.addEventListener('change', () => {
+      sendConfig({ dimMacScreenWhileConnected: dimMacScreenToggle.checked });
+      showToast(dimMacScreenToggle.checked ? '已开启：连接时自动调黑 Mac 屏幕' : '已关闭并恢复 Mac 屏幕亮度', 1800);
+    });
+  }
+
+  if (lockMacToggle) {
+    lockMacToggle.addEventListener('change', () => {
+      sendConfig({ lockMacOnDisconnect: lockMacToggle.checked });
+      showToast(lockMacToggle.checked ? '已开启：断开连接后自动锁屏 Mac' : '已关闭断开自动锁屏', 1800);
     });
   }
 

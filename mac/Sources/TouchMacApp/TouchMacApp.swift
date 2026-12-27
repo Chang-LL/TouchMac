@@ -237,6 +237,28 @@ struct MenuBarContentView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
 
+            Toggle("连接时自动调黑 Mac 屏幕（断开恢复亮度）", isOn: Binding(
+                get: { server.config.dimMacScreenWhileConnected },
+                set: { enabled in
+                    var c = server.config
+                    c.dimMacScreenWhileConnected = enabled
+                    server.applyConfig(c)
+                }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Toggle("iPad 断开后自动锁屏 Mac", isOn: Binding(
+                get: { server.config.lockMacOnDisconnect },
+                set: { enabled in
+                    var c = server.config
+                    c.lockMacOnDisconnect = enabled
+                    server.applyConfig(c)
+                }
+            ))
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
             Toggle("新设备连接需要 Mac 确认", isOn: $server.requireApproval)
                 .toggleStyle(.switch)
                 .controlSize(.small)

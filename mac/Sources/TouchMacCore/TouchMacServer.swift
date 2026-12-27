@@ -28,14 +28,18 @@ public final class TouchMacServer: ObservableObject {
     private static let requireApprovalKey = "TouchMac.requireApproval"
     private static let trustedDevicesKey = "TouchMac.trustedDevices"
     private static let allowClamshellKey = "TouchMac.allowClamshellWhileConnected"
+    private static let dimMacScreenKey = "TouchMac.dimMacScreenWhileConnected"
+    private static let lockMacOnDisconnectKey = "TouchMac.lockMacOnDisconnect"
 
     private let captureEngine = ScreenCaptureEngine()
     private let videoEncoder = DualVideoEncoder()
     private let inputInjector = InputInjector()
     private let audioController = SystemAudioController()
     private let sleepController = SleepPreventionController()
+    private let displayController = DisplayControlService()
     private var webServer: LocalWebServer?
     private var stopCaptureTask: Task<Void, Never>?
+    private var explicitDisconnectClientIDs: Set<UUID> = []
 
     public init(port: UInt16 = 8765, pwaDirectory: URL? = nil) {
         self.port = port
@@ -51,6 +55,12 @@ public final class TouchMacServer: ObservableObject {
         }
         if UserDefaults.standard.object(forKey: Self.allowClamshellKey) != nil {
             self.config.allowClamshellWhileConnected = UserDefaults.standard.bool(forKey: Self.allowClamshellKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.dimMacScreenKey) != nil {
+            self.config.dimMacScreenWhileConnected = UserDefaults.standard.bool(forKey: Self.dimMacScreenKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.lockMacOnDisconnectKey) != nil {
+            self.config.lockMacOnDisconnect = UserDefaults.standard.bool(forKey: Self.lockMacOnDisconnectKey)
         }
         self.trustedDevices = Self.loadTrustedDevices()
         wireCallbacks()
@@ -181,6 +191,7 @@ public final class TouchMacServer: ObservableObject {
         onPendingRequestsChanged?([])
         inputInjector.releaseAllKeys()
         audioController.restoreMacMuteStateIfNeeded()
+        displayController.restoreBrightnessIfNeeded()
         sleepController.deactivateAll()
         webServer?.stop()
         webServer = nil
@@ -218,6 +229,7 @@ public final class TouchMacServer: ObservableObject {
             client.sendJSON(AuthDeniedMessage(message: "Mac 端已拒绝本次连接请求"))
             client.close()
         }
+        syncDisplayState()
     }
 
     public func revokeTrustedDevice(id: String) {
@@ -237,6 +249,7 @@ public final class TouchMacServer: ObservableObject {
         }
         pendingRequests.removeAll()
         onPendingRequestsChanged?([])
+        displayController.restoreBrightnessIfNeeded()
         sleepController.deactivateAll()
     }
 
@@ -292,6 +305,8 @@ public final class TouchMacServer: ObservableObject {
 
         config = clamped
         UserDefaults.standard.set(config.allowClamshellWhileConnected, forKey: Self.allowClamshellKey)
+        UserDefaults.standard.set(config.dimMacScreenWhileConnected, forKey: Self.dimMacScreenKey)
+        UserDefaults.standard.set(config.lockMacOnDisconnect, forKey: Self.lockMacOnDisconnectKey)
         videoEncoder.updateConfig(
             mode: config.mode,
             quality: config.quality,
@@ -301,6 +316,7 @@ public final class TouchMacServer: ObservableObject {
 
         syncMacMuteState()
         syncSleepState()
+        syncDisplayState()
 
         if connectedClientCount > 0 {
             if needsCaptureRestart || !isCapturing {
@@ -432,6 +448,8 @@ public final class TouchMacServer: ObservableObject {
             hostName: Host.current().localizedName ?? "Mac",
             verificationCode: code
         ))
+        // Temporarily restore Mac screen brightness so the user can clearly see the verification dialog.
+        syncDisplayState()
         onPendingRequestsChanged?(pendingRequests)
     }
 
@@ -446,6 +464,7 @@ public final class TouchMacServer: ObservableObject {
         refreshPermissions()
         syncMacMuteState()
         syncSleepState()
+        syncDisplayState()
 
         Task {
             if sources.isEmpty {
@@ -466,6 +485,8 @@ public final class TouchMacServer: ObservableObject {
                 audioEnabled: config.audioEnabled,
                 muteMacWhileConnected: config.muteMacWhileConnected,
                 allowClamshellWhileConnected: config.allowClamshellWhileConnected,
+                dimMacScreenWhileConnected: config.dimMacScreenWhileConnected,
+                lockMacOnDisconnect: config.lockMacOnDisconnect,
                 losslessStill: config.losslessStill,
                 codec: h264Init?.codec,
                 sourceWidth: activeSource?.width ?? 1920,
@@ -487,6 +508,7 @@ public final class TouchMacServer: ObservableObject {
         }
 
         let wasAuthorized = client.isAuthorized
+        let wasExplicitDisconnect = explicitDisconnectClientIDs.remove(client.id) != nil
         connectedClientCount = webServer?.authorizedClientCount ?? 0
         if wasAuthorized {
             inputInjector.releaseAllKeys()
@@ -497,18 +519,26 @@ public final class TouchMacServer: ObservableObject {
             if pendingRequests.isEmpty {
                 statusMessage = "等待 iPad 连接（\(lanURL)）"
             }
-            // 10s grace period so page reloads don't thrash ScreenCaptureKit or trigger instant lid sleep;
-            // once expired with 0 clients, tear down virtual display & release sleep assertion so Mac sleeps normally.
+            // If iPad explicitly tapped "结束连接", finalize immediately; otherwise wait 10s so page reloads
+            // do not flash Mac screen brightness or trigger accidental screen locking.
             stopCaptureTask?.cancel()
+            let graceNanoseconds: UInt64 = wasExplicitDisconnect ? 0 : 10_000_000_000
             stopCaptureTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if graceNanoseconds > 0 {
+                    try? await Task.sleep(nanoseconds: graceNanoseconds)
+                }
                 guard !Task.isCancelled, let self, self.connectedClientCount == 0 else { return }
                 await self.captureEngine.stopCapture()
                 self.isCapturing = false
+                self.displayController.restoreBrightnessIfNeeded()
                 self.sleepController.deactivateAll()
+                if wasAuthorized && self.config.lockMacOnDisconnect {
+                    self.displayController.lockScreenImmediately()
+                }
             }
         } else {
             statusMessage = "已连接 \(connectedClientCount) 台设备"
+            syncDisplayState()
         }
     }
 
@@ -579,9 +609,15 @@ public final class TouchMacServer: ObservableObject {
                 if let audio = msg.audioEnabled { updated.audioEnabled = audio }
                 if let muteMac = msg.muteMacWhileConnected { updated.muteMacWhileConnected = muteMac }
                 if let clamshell = msg.allowClamshellWhileConnected { updated.allowClamshellWhileConnected = clamshell }
+                if let dimScreen = msg.dimMacScreenWhileConnected { updated.dimMacScreenWhileConnected = dimScreen }
+                if let lockMac = msg.lockMacOnDisconnect { updated.lockMacOnDisconnect = lockMac }
                 if let ls = msg.losslessStill { updated.losslessStill = ls }
                 if let sid = msg.sourceId { updated.sourceId = sid }
                 self.applyConfig(updated)
+
+            case "disconnect":
+                self.explicitDisconnectClientIDs.insert(client.id)
+                client.close()
 
             case "refreshSources":
                 await self.refreshSources()
@@ -631,6 +667,14 @@ public final class TouchMacServer: ObservableObject {
             hasAuthorizedClients: connectedClientCount > 0,
             allowClamshell: config.allowClamshellWhileConnected
         )
+    }
+
+    private func syncDisplayState() {
+        if connectedClientCount > 0 && config.dimMacScreenWhileConnected && pendingRequests.isEmpty {
+            displayController.dimDisplaysIfNeeded()
+        } else {
+            displayController.restoreBrightnessIfNeeded()
+        }
     }
 
     private func broadcastStreamInfo() {

@@ -348,6 +348,21 @@ input[type="range"] {
   cursor: pointer;
 }
 
+.danger-btn {
+  width: 100%;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.danger-btn:active {
+  background: rgba(239, 68, 68, 0.35);
+}
+
 /* Stage Area */
 .stage-area {
   flex: 1;

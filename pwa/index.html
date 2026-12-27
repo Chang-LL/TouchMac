@@ -116,6 +116,14 @@
             <input id="clamshellToggle" type="checkbox" />
           </label>
           <label class="toggle-row">
+            <span>连接时自动调黑 Mac 屏幕（断开恢复）</span>
+            <input id="dimMacScreenToggle" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>断开连接后自动锁屏 Mac</span>
+            <input id="lockMacToggle" type="checkbox" />
+          </label>
+          <label class="toggle-row">
             <span>顶部避让 iPad 状态栏（全屏防误触）</span>
             <input id="avoidStatusBarToggle" type="checkbox" checked />
           </label>
@@ -175,8 +183,9 @@
         </section>
 
         <!-- Connection Actions -->
-        <section class="panel-section">
+        <section class="panel-section two-col">
           <button id="reconnectBtn" class="primary-btn" type="button">重新连接</button>
+          <button id="disconnectBtn" class="danger-btn" type="button">结束连接</button>
         </section>
       </div>
     </aside>

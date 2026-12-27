@@ -22,4 +22,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 3-layer isolation ensuring remote iPad input cannot view or interact with TouchMac's own approval/control UI.
 - **Power & Packaging**:
   - Route 1 auto keep-awake (`IOPMAssertion`) + optional plugged-in Clamshell virtual display toggle (auto-tears down on disconnect).
+  - Auto-dim Mac screen backlight to 0% while connected (via `DisplayServices`), auto-restore brightness on disconnect/approval prompt, and optional auto-lock Mac on disconnect (via `SACLockScreenImmediate`) with an explicit iPad "结束连接" button.
   - Native macOS `AppIcon.icns` + iPad Home Screen PNG icons + `.zip`/`.dmg` GitHub Release CD workflow.
