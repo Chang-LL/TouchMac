@@ -54,6 +54,7 @@
 
   const imeInput = document.getElementById('imeInput');
   const kbAccessoryBar = document.getElementById('kbAccessoryBar');
+  const kbShiftModeBtn = document.getElementById('kbShiftModeBtn');
   const closeKeyboardBtn = document.getElementById('closeKeyboardBtn');
 
   const connectOverlay = document.getElementById('connectOverlay');
@@ -124,7 +125,7 @@
     (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
 
   function setAvoidStatusBar(enabled) {
-    stageArea.classList.toggle('avoid-status-bar', enabled);
+    appEl.classList.toggle('avoid-status-bar', enabled);
     if (avoidStatusBarToggle) avoidStatusBarToggle.checked = enabled;
     try { localStorage.setItem(AVOID_STATUS_BAR_KEY, enabled ? '1' : '0'); } catch (_) {}
   }
@@ -1115,9 +1116,20 @@
     return null;
   }
 
-  // --- Layer 1: Native iPadOS Soft Keyboard + Floating Accessory Bar ---
+  // --- Layer 1: Native iPadOS Soft Keyboard + Floating Accessory Bar + Viewport Lift ---
+  const KB_SHIFT_MODE_KEY = 'touchmac_kb_shift_mode';
   const modState = { cmd: 0, ctrl: 0, opt: 0, shift: 0 }; // 0=off, 1=armed(once), 2=locked
   let imeComposing = false;
+  let kbShiftMode = 'shift'; // 'shift' (pan up at 1:1 clarity) | 'fit' (shrink full screen above keyboard)
+  let lastAccTouchTime = 0;
+
+  try {
+    const savedMode = localStorage.getItem(KB_SHIFT_MODE_KEY);
+    if (savedMode === 'shift' || savedMode === 'fit') kbShiftMode = savedMode;
+  } catch (_) {}
+  if (kbShiftModeBtn) {
+    kbShiftModeBtn.textContent = kbShiftMode === 'shift' ? '上移' : '全览';
+  }
 
   function activeModFlags() {
     return Object.entries(modState).filter(([, v]) => v > 0).map(([k]) => k);
@@ -1143,15 +1155,61 @@
     });
   }
 
+  function resetKeyboardViewportShift() {
+    viewport.style.transform = '';
+    viewport.style.bottom = '';
+  }
+
+  function applyKeyboardViewportShift(keyboardHeight) {
+    if (kbAccessoryBar.classList.contains('hidden')) {
+      resetKeyboardViewportShift();
+      return;
+    }
+
+    const barHeight = kbAccessoryBar.offsetHeight || 48;
+    const totalObstructed = keyboardHeight + barHeight;
+
+    if (totalObstructed <= barHeight + 40) {
+      // External keyboard or floating mini keyboard: only leave room for accessory bar
+      viewport.style.transform = '';
+      viewport.style.bottom = `${barHeight}px`;
+      return;
+    }
+
+    if (kbShiftMode === 'fit') {
+      // Fit entire Mac screen cleanly above the keyboard + accessory bar
+      viewport.style.transform = '';
+      viewport.style.bottom = `${totalObstructed}px`;
+      return;
+    }
+
+    // 'shift' mode (default): keep full Retina size and pan upward so the clicked input box
+    // sits comfortably above the keyboard without shrinking text!
+    viewport.style.bottom = '0px';
+    const stageRect = stageArea.getBoundingClientRect();
+    const visibleBottom = stageRect.height - totalObstructed;
+    const targetCursorY = state.lastNormY * stageRect.height;
+    const marginAboveBar = 64;
+    // If user clicked in the lower area (or default center), lift enough to uncover it clearly
+    const desiredShift = Math.max(0, targetCursorY - (visibleBottom - marginAboveBar));
+    const shiftY = Math.min(totalObstructed, Math.round(desiredShift));
+    viewport.style.transform = shiftY > 0 ? `translateY(-${shiftY}px)` : '';
+  }
+
   function updateAccessoryBarPosition() {
-    if (kbAccessoryBar.classList.contains('hidden')) return;
+    if (kbAccessoryBar.classList.contains('hidden')) {
+      resetKeyboardViewportShift();
+      return;
+    }
     const vv = window.visualViewport;
+    let keyboardHeight = 0;
     if (vv) {
-      const keyboardHeight = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
+      keyboardHeight = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
       kbAccessoryBar.style.bottom = `${keyboardHeight}px`;
     } else {
       kbAccessoryBar.style.bottom = '0px';
     }
+    applyKeyboardViewportShift(keyboardHeight);
   }
 
   function openVirtualKeyboard() {
@@ -1161,8 +1219,9 @@
     kbAccessoryBar.classList.remove('hidden');
     pillKeyboardBtn.classList.add('active');
     updateAccessoryBarPosition();
-    setTimeout(updateAccessoryBarPosition, 150);
-    setTimeout(updateAccessoryBarPosition, 350);
+    setTimeout(updateAccessoryBarPosition, 120);
+    setTimeout(updateAccessoryBarPosition, 320);
+    setTimeout(updateAccessoryBarPosition, 550);
   }
 
   function closeVirtualKeyboard() {
@@ -1172,12 +1231,33 @@
     }
     kbAccessoryBar.classList.add('hidden');
     pillKeyboardBtn.classList.remove('active');
+    resetKeyboardViewportShift();
     for (const k of Object.keys(modState)) modState[k] = 0;
     renderModButtons();
   }
 
+  // Helper so iPadOS Safari buttons fire reliably on touch WITHOUT losing imeInput focus
+  function bindAccessoryTap(btn, handler, keepFocus = true) {
+    if (!btn) return;
+    btn.addEventListener('mousedown', (e) => {
+      if (keepFocus) e.preventDefault();
+    });
+    btn.addEventListener('touchstart', (e) => {
+      if (keepFocus) e.preventDefault();
+    }, { passive: false });
+    btn.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      lastAccTouchTime = performance.now();
+      handler();
+    }, { passive: false });
+    btn.addEventListener('click', () => {
+      if (performance.now() - lastAccTouchTime < 500) return;
+      handler();
+    });
+  }
+
   pillKeyboardBtn.addEventListener('click', () => {
-    if (document.activeElement === imeInput) {
+    if (document.activeElement === imeInput || !kbAccessoryBar.classList.contains('hidden')) {
       closeVirtualKeyboard();
     } else {
       openVirtualKeyboard();
@@ -1189,9 +1269,14 @@
     openVirtualKeyboard();
   });
 
-  closeKeyboardBtn.addEventListener('mousedown', (e) => e.preventDefault());
-  closeKeyboardBtn.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
-  closeKeyboardBtn.addEventListener('click', closeVirtualKeyboard);
+  bindAccessoryTap(closeKeyboardBtn, closeVirtualKeyboard, false);
+  bindAccessoryTap(kbShiftModeBtn, () => {
+    kbShiftMode = kbShiftMode === 'shift' ? 'fit' : 'shift';
+    kbShiftModeBtn.textContent = kbShiftMode === 'shift' ? '上移' : '全览';
+    try { localStorage.setItem(KB_SHIFT_MODE_KEY, kbShiftMode); } catch (_) {}
+    updateAccessoryBarPosition();
+    showToast(kbShiftMode === 'shift' ? '键盘画面：原大小上移（聚焦输入框）' : '键盘画面：整屏缩放在键盘上方', 1500);
+  }, true);
 
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', updateAccessoryBarPosition);
@@ -1204,16 +1289,14 @@
       if (document.activeElement !== imeInput) {
         kbAccessoryBar.classList.add('hidden');
         pillKeyboardBtn.classList.remove('active');
+        resetKeyboardViewportShift();
       }
     }, 120);
   });
 
-  // Accessory bar buttons (prevent focus loss so native iPad keyboard stays open)
-  kbAccessoryBar.querySelectorAll('.kb-key:not(.kb-close)').forEach((btn) => {
-    const preventBlur = (e) => e.preventDefault();
-    btn.addEventListener('mousedown', preventBlur);
-    btn.addEventListener('touchstart', preventBlur, { passive: false });
-    btn.addEventListener('click', () => {
+  // Accessory bar buttons (prevent focus loss so native iPad keyboard stays open, and trigger on touchend!)
+  kbAccessoryBar.querySelectorAll('.kb-key:not(.kb-close):not(.kb-mode)').forEach((btn) => {
+    bindAccessoryTap(btn, () => {
       if (btn.dataset.mod) {
         const m = btn.dataset.mod;
         modState[m] = (modState[m] + 1) % 3; // off -> armed(once) -> locked -> off
@@ -1224,7 +1307,7 @@
         sendJSON({ type: 'key', action: 'tap', keyCode, flags });
         clearArmedMods();
       }
-    });
+    }, true);
   });
 
   // Handle Chinese/English IME composition & direct typing inside hidden imeInput

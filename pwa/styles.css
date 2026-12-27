@@ -40,6 +40,11 @@ html, body {
   height: 100dvh;
   position: relative;
   overflow: hidden;
+  --status-bar-offset: 0px;
+}
+
+.app-shell.avoid-status-bar {
+  --status-bar-offset: max(30px, env(safe-area-inset-top, 30px));
 }
 
 /* Sidebar */
@@ -53,7 +58,7 @@ html, body {
   flex-direction: column;
   transition: width 0.2s ease, flex-basis 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
   z-index: 30;
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: max(env(safe-area-inset-top, 0px), var(--status-bar-offset));
   padding-bottom: env(safe-area-inset-bottom, 0px);
   padding-left: env(safe-area-inset-left, 0px);
 }
@@ -351,11 +356,6 @@ input[type="range"] {
   position: relative;
   background: #000;
   overflow: hidden;
-  --status-bar-offset: 0px;
-}
-
-.stage-area.avoid-status-bar {
-  --status-bar-offset: max(30px, env(safe-area-inset-top, 30px));
 }
 
 .top-bar {
@@ -411,6 +411,8 @@ input[type="range"] {
   align-items: center;
   justify-content: center;
   background: #000;
+  transition: transform 0.18s ease-out, bottom 0.18s ease-out;
+  will-change: transform;
 }
 
 .render-surface {
@@ -605,6 +607,11 @@ input[type="range"] {
   background: #7c3aed;
   border-color: #a78bfa;
   color: #fff;
+}
+.kb-mode {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #bae6fd;
 }
 .kb-close {
   background: rgba(239, 68, 68, 0.22);
