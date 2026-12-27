@@ -5,31 +5,105 @@ import TouchMacCore
 
 @main
 struct TouchMacApp: App {
-    @StateObject private var server: TouchMacServer
-    private let approvalPanel = ApprovalPanelController()
-    private static var localEventMonitor: Any?
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
-    init() {
-        // Keep app running cleanly as a menu-bar accessory without cluttering the Dock
-        NSApplication.shared.setActivationPolicy(.accessory)
-        Self.installRemoteInputShield()
-        let srv = TouchMacServer(port: 8765)
-        _server = StateObject(wrappedValue: srv)
-        let panel = approvalPanel
-        DispatchQueue.main.async { [srv] in
-            srv.onPendingRequestsChanged = { [weak srv] requests in
-                guard let srv else { return }
-                panel.sync(with: requests, server: srv)
-            }
-            srv.start()
-            print("[TouchMac] Ready at \(srv.lanURL)")
-            print("[TouchMac] Serving PWA from \(srv.pwaDirectory.path)")
+    var body: some Scene {
+        Settings {
+            EmptyView()
         }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let server = TouchMacServer(port: 8765)
+    private let approvalPanel = ApprovalPanelController()
+    private var statusItem: NSStatusItem?
+    private var popover: NSPopover?
+    private var hostingController: NSHostingController<MenuBarContentView>?
+    private var localEventMonitor: Any?
+    private var cancellables: Set<AnyCancellable> = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        installRemoteInputShield()
+
+        server.onPendingRequestsChanged = { [weak self] requests in
+            guard let self else { return }
+            self.approvalPanel.sync(with: requests, server: self.server)
+        }
+        server.start()
+        print("[TouchMac] Ready at \(server.lanURL)")
+        print("[TouchMac] Serving PWA from \(server.pwaDirectory.path)")
+
+        setupStatusBarAndPopover()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        server.stop()
+    }
+
+    private func setupStatusBarAndPopover() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = item.button {
+            button.target = self
+            button.action = #selector(togglePopover(_:))
+            updateStatusBarIcon(button: button, connected: false)
+        }
+        self.statusItem = item
+
+        let contentView = MenuBarContentView(server: server)
+        let hc = NSHostingController(rootView: contentView)
+        hc.sizingOptions = .preferredContentSize
+        self.hostingController = hc
+
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.animates = true
+        pop.contentViewController = hc
+        self.popover = pop
+
+        server.$connectedClientCount
+            .receive(on: RunLoop.main)
+            .sink { [weak self] count in
+                guard let button = self?.statusItem?.button else { return }
+                self?.updateStatusBarIcon(button: button, connected: count > 0)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func updateStatusBarIcon(button: NSStatusBarButton, connected: Bool) {
+        let symbolName = connected ? "macbook.and.ipad" : "ipad.landscape"
+        let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "TouchMac")
+        image?.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageOnly
+        button.toolTip = connected ? "TouchMac（已连接）" : "TouchMac"
+    }
+
+    @objc private func togglePopover(_ sender: AnyObject?) {
+        guard let popover, let button = statusItem?.button else { return }
+        if popover.isShown {
+            popover.performClose(sender)
+            return
+        }
+
+        // Refresh permissions and shareable windows on EVERY click of the status bar icon
+        if !server.isRunning {
+            server.start()
+        } else {
+            server.refreshPermissions()
+            Task { await server.refreshSources() }
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
     }
 
     /// Defense-in-depth: swallow any TouchMac-injected remote CGEvent if it ever reaches TouchMac's own UI
     /// (approval dialog, menu bar popover, or status bar icon), ensuring only physical Mac input can control it.
-    private static func installRemoteInputShield() {
+    private func installRemoteInputShield() {
         guard localEventMonitor == nil else { return }
         let mask: NSEvent.EventTypeMask = [
             .leftMouseDown, .leftMouseUp, .leftMouseDragged,
@@ -43,27 +117,6 @@ struct TouchMacApp: App {
             }
             return event
         }
-    }
-
-    var body: some Scene {
-        MenuBarExtra {
-            MenuBarContentView(server: server)
-                .onAppear {
-                    if !server.isRunning {
-                        server.start()
-                    } else {
-                        server.refreshPermissions()
-                        Task { await server.refreshSources() }
-                    }
-                }
-        } label: {
-            Label {
-                Text("TouchMac")
-            } icon: {
-                Image(systemName: server.connectedClientCount > 0 ? "ipad.landscape.badge.play" : "ipad.landscape")
-            }
-        }
-        .menuBarExtraStyle(.window)
     }
 }
 
@@ -97,7 +150,7 @@ struct MenuBarContentView: View {
             Divider()
 
             // Permissions checklist
-            if !server.permissions.screenRecording || !server.permissions.accessibility {
+            if hasMissingPermission {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("需要系统权限")
                         .font(.subheadline.bold())
@@ -116,7 +169,7 @@ struct MenuBarContentView: View {
                         action: { server.requestAccessibilityPermission() }
                     )
 
-                    Text("若列表里没看到 TouchMac，点「定位程序」将其拖入系统设置列表，或勾选运行它的终端，开启后重启即可。")
+                    Text("若列表里没看到 TouchMac，点「定位程序」将其拖入系统设置列表，开启后重启即可。")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -141,7 +194,7 @@ struct MenuBarContentView: View {
             if server.isRunning {
                 HStack(spacing: 12) {
                     QRCodeView(text: server.lanURL)
-                        .frame(width: 120, height: 120)
+                        .frame(width: 116, height: 116)
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("iPad 扫码或 Safari 打开")
@@ -158,7 +211,7 @@ struct MenuBarContentView: View {
                         }
                         .controlSize(.small)
 
-                        Text("在 Safari 点击分享 →「添加到主屏幕」可全屏游玩")
+                        Text("Safari 分享 →「添加到主屏幕」可全屏游玩")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -349,16 +402,8 @@ struct MenuBarContentView: View {
             }
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: 344)
         .fixedSize(horizontal: false, vertical: true)
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            // SwiftUI MenuBarExtra(.window) reuses its window without re-firing onAppear;
-            // refresh permissions & sources every time the user clicks the status bar icon.
-            server.refreshPermissions()
-            if hasMissingPermission || server.sources.isEmpty {
-                Task { await server.refreshSources() }
-            }
-        }
         .onReceive(permissionPollTimer) { _ in
             guard hasMissingPermission else { return }
             server.refreshPermissions()
